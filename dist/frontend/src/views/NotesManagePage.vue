@@ -458,13 +458,6 @@
             </template>
         </main>
 
-        <!-- v1.3.5.3：登记提交表单（顶栏「添加登记」用，RegPanel 内部另有一份） -->
-        <RegEntryDialog
-            v-model="regDialogVisible"
-            :instance-id="instanceId"
-            @saved="onRegSaved"
-        />
-
         <!--
             v1.3.9.1（需求）：点「笔记」分类 → 先弹出独立的「添加记事」类型选择页，
             选择类型并创建后才在新标签页打开创建的记事编辑页（不是直接跳记事管理页）。
@@ -666,7 +659,6 @@ import MomentPublishDialog from '@/components/notes/MomentPublishDialog.vue';
 import MemoCreateTypeDialog from '@/components/memo/MemoCreateTypeDialog.vue';
 /* v1.3.5.3 登记功能：流水账面板 + 提交表单 */
 import RegPanel from '@/components/reg/RegPanel.vue';
-import RegEntryDialog from '@/components/reg/RegEntryDialog.vue';
 import NoteTagPanel from '@/components/notes/NoteTagPanel.vue';
 // v1.4.0：文章 / 待办 / 笔记三个分类的独立面板（与 /article、/todo、/memo 共用同一套接口）
 import ArticleListPanel from '@/components/article/ArticleListPanel.vue';
@@ -721,7 +713,6 @@ export default {
         MomentPublishDialog,
         MemoCreateTypeDialog,
         RegPanel,
-        RegEntryDialog,
         NoteTagPanel,
         NoteSettingsDialog
     },
@@ -772,7 +763,6 @@ export default {
             loading: false,
             publishVisible: false,
             /** v1.3.5.3：登记提交表单 */
-            regDialogVisible: false,
             // v1.1.2.1：笔记设置弹窗（更多菜单 → 笔记设置）
             settingsVisible: false,
             editing: null,
@@ -1351,15 +1341,14 @@ export default {
         /* ── v1.4.0：文章 / 待办 / 笔记三个分类 ───────────────── */
         /** 文章 / 待办的「编辑」→ 进各自的编辑页（与 /article、/todo 同一套页面） */
         /**
-         * v1.4.1（需求）：在「我的发布」里添加登记，提交成功后要立刻看到最新数据。
-         * reload() 只重拉瞬间那一套列表，登记面板有它自己的分页，必须单独刷。
+         * v1.4.1.3（需求）：登记提交页改成独立页面，这里只负责跳过去。
+         * back 带上当前分类地址：保存 / 取消都回到「我的发布」的登记分类。
          */
-        onRegSaved() {
-            this.reload();
-            this.$nextTick(() => {
-                const panel = this.$refs.regPanel;
-                if (panel && typeof panel.reload === 'function') panel.reload(1);
-            });
+        openRegForm() {
+            this.$router.push({
+                path: '/reg/new',
+                query: { instanceId: this.instanceId || '', back: this.$route.fullPath },
+            }).catch(() => {});
         },
         openArticleEdit(id) {
             if (!id) return;
@@ -1658,7 +1647,7 @@ export default {
         openPublish() {
             /* v1.3.5.3：登记类目走独立的提交表单，不打开瞬间编辑页 */
             if (this.isRegisterKind) {
-                this.regDialogVisible = true;
+                this.openRegForm();
                 return;
             }
             // v1.4.0：文章 / 待办直接新建一条空稿并进编辑页；笔记走「添加记事」类型选择
@@ -1700,7 +1689,7 @@ export default {
             this.publishTypeVisible = false;
             /* v1.3.7：广场里选「登记」直接打开登记表单 */
             if (k === 'register') {
-                this.regDialogVisible = true;
+                this.openRegForm();
                 return;
             }
             if (k !== 'moment') {

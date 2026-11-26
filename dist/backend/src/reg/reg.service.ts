@@ -69,6 +69,103 @@ function parseArr(raw: unknown): string[] {
   }
 }
 
+/* ── v1.4.1.3：子清单组 / 条件判断 ───────────────────────────
+ *
+ * 两条需求都落在「一次登记」内部，且只跟着这一条记录走（统计时才被汇总）：
+ *   · 子清单组：名称 / 性质 / 数值 / 份量，可无限添加（接口上限 50 组，防滥用）；
+ *     总数值 = 主行 数值×份量 + Σ(子项 数值×份量)。
+ *     性质与主行同一套口径（1 = 增进 → 正数，-1 = 减出 → 负数，0 = 原样），
+ *     落库时就带好符号，统计端只做加法 —— 与主行 amount 的处理完全一致。
+ *   · 条件判断：条件（>/>=/=/<=/</!=） + 判断值 + 结果，可无限添加（上限 20 组）；
+ *     多组同时命中时**取最后一组**（需求原文：冲突时以最后一组为准）。
+ */
+export interface RegSubGroup {
+  name: string;
+  direction: number;
+  amount: number;
+  quantity: number;
+}
+
+export interface RegCondition {
+  op: string;
+  value: number;
+  result: string;
+}
+
+/** 条件判断支持的六种比较 */
+export const REG_CONDITION_OPS = ['>', '>=', '=', '<=', '<', '!='];
+
+/** 子清单组入参归一：非法项直接丢掉，不阻断整条登记 */
+function normSubGroups(raw: unknown): RegSubGroup[] {
+  let arr: any = raw;
+  if (typeof raw === 'string') {
+    try { arr = JSON.parse(raw); } catch (e) { arr = []; }
+  }
+  if (!Array.isArray(arr)) return [];
+  return arr.slice(0, 50).map((g: any) => {
+    const dir = Number(g?.direction);
+    const direction = [-1, 0, 1].includes(Math.round(dir)) ? Math.round(dir) : 0;
+    const amount = num(g?.amount, 0);
+    const qty = g?.quantity === '' || g?.quantity === undefined || g?.quantity === null ? 1 : num(g.quantity, 1);
+    return {
+      name: text(g?.name, 60),
+      direction,
+      amount: direction === 1 ? Math.abs(amount) : (direction === -1 ? -Math.abs(amount) : amount),
+      quantity: qty === 0 ? 1 : qty,
+    };
+  }).filter((g) => !!g.name || g.amount !== 0);
+}
+
+/** 条件判断入参归一（运算符只认六种，结果去空格） */
+function normConditions(raw: unknown): RegCondition[] {
+  let arr: any = raw;
+  if (typeof raw === 'string') {
+    try { arr = JSON.parse(raw); } catch (e) { arr = []; }
+  }
+  if (!Array.isArray(arr)) return [];
+  return arr.slice(0, 20).map((c: any) => ({
+    op: REG_CONDITION_OPS.includes(String(c?.op || '')) ? String(c.op) : '>',
+    value: num(c?.value, 0),
+    result: text(c?.result, 40),
+  })).filter((c) => !!c.result);
+}
+
+/** 读库时解析（老数据是空串 / 非法 JSON → 空数组） */
+function parseSubGroups(raw: unknown): RegSubGroup[] {
+  return normSubGroups(raw);
+}
+
+function parseConditions(raw: unknown): RegCondition[] {
+  return normConditions(raw);
+}
+
+/** 子清单组合计（amount 已带符号，这里只乘份量再相加） */
+function subTotalOf(list: RegSubGroup[]): number {
+  return (list || []).reduce((sum, g) => sum + num(g.amount) * (g.quantity === 0 ? 1 : num(g.quantity, 1)), 0);
+}
+
+/** 子清单组的份量合计（纵轴切「份量」时一起算） */
+function subQtyOf(list: RegSubGroup[]): number {
+  return (list || []).reduce((sum, g) => sum + (g.quantity === 0 ? 1 : num(g.quantity, 1)), 0);
+}
+
+/** 判定：按顺序取最后一个命中的（冲突时以最后一组为准） */
+function verdictOf(total: number, list: RegCondition[]): string {
+  let hit = '';
+  for (const c of list || []) {
+    const v = num(c.value, 0);
+    let ok = false;
+    if (c.op === '>') ok = total > v;
+    else if (c.op === '>=') ok = total >= v;
+    else if (c.op === '=') ok = total === v;
+    else if (c.op === '<=') ok = total <= v;
+    else if (c.op === '<') ok = total < v;
+    else if (c.op === '!=') ok = total !== v;
+    if (ok) hit = c.result;
+  }
+  return hit;
+}
+
 /** 时间分桶键：day / month / year（v1.3.5.8 起不再提供「按周」） */
 /** v1.3.6：ISO 周（周一为一周起点，跨年按 ISO 规则归属） */
 function isoWeek(d: Date): { year: number; week: number } {
@@ -144,6 +241,10 @@ export interface RegEntryInput {
   amount?: number | string;
   /** v1.3.5.8：份量（原「数量」，留空按 1 提交） */
   quantity?: number | string;
+  /** v1.4.1.3：子清单组（名称 / 性质 / 数值 / 份量，可无限添加） */
+  subGroups?: RegSubGroup[] | string;
+  /** v1.4.1.3：条件判断（条件 / 判断值 / 结果，冲突取最后一组） */
+  conditions?: RegCondition[] | string;
   currency?: string;
   /** v1.3.5.8：性质，0 无 / 1 收入 / -1 支出；v1.3.5.9 起落每条记录 */
   direction?: number;
@@ -445,7 +546,7 @@ export class RegService {
       where: { trackerId: { in: ids }, owner: String(owner || ''), instanceId, deletedAt: null, occurredAt: { lte: new Date(latest) } },
       orderBy: { occurredAt: 'desc' },
       take: 1000,
-      select: { id: true, trackerId: true, occurredAt: true, amount: true, quantity: true, tracker: { select: { unit: true, portion: true } } },
+      select: { id: true, trackerId: true, occurredAt: true, amount: true, quantity: true, subGroups: true, tracker: { select: { unit: true, portion: true } } },
     });
     for (const r of rows) {
       const at = (r.occurredAt as Date).getTime();
@@ -453,7 +554,8 @@ export class RegService {
       if (!prev) continue;
       map.set(String(r.id), {
         occurredAt: prev.occurredAt.getTime(),
-        value: num(prev.amount) * (prev.quantity === 0 ? 1 : num(prev.quantity, 1)),
+        /* v1.4.1.3：上一条的数值同样要带子清单组 */
+        value: num(prev.amount) * (prev.quantity === 0 ? 1 : num(prev.quantity, 1)) + subTotalOf(parseSubGroups((prev as any).subGroups)),
         unit: String((prev as any).tracker?.unit || ''),
         portion: String((prev as any).tracker?.portion || ''),
       });
@@ -466,6 +568,14 @@ export class RegService {
     const tagLinks = Array.isArray(r.tagLinks) ? r.tagLinks : [];
     const ids = parseArr(r.attachments);
     const map = views || null;
+    /* v1.4.1.3：子清单组 / 条件判断 —— 解析成数组给前端直接用 */
+    const subGroups = parseSubGroups(r.subGroups);
+    const conditions = parseConditions(r.conditions);
+    const durationDays = this.durationDaysOf(r);
+    /* 总数值：时长按「截止 - 起始」的天数打底，其余按 数值×份量 —— 两种情况都再加子清单组 */
+    const total = String(tracker?.valueType || '') === 'duration'
+      ? durationDays
+      : num(r.amount) * (r.quantity === 0 ? 1 : num(r.quantity, 1)) + subTotalOf(subGroups);
     return {
       ...r,
       tracker,
@@ -480,6 +590,14 @@ export class RegService {
       updatedAt: r.updatedAt ? r.updatedAt.getTime() : 0,
       tags: tagLinks.map((l: any) => String(l?.tag?.name || '')).filter(Boolean),
       attachments: ids,
+      subGroups,
+      conditions,
+      /** v1.4.1.3：本条登记的总数值（含子清单组；时长按天数） */
+      total: Math.round(total * 10000) / 10000,
+      /** v1.4.1.3：时长的天数（非时长类型也算，前端按需用） */
+      durationDays,
+      /** v1.4.1.3：条件判断命中的结果（没有规则 / 没命中 → 空串） */
+      verdict: verdictOf(total, conditions),
       /* 文件可能已被删掉：只回还活着的那几条，顺序按 attachments 原序 */
       attachmentViews: map
         ? ids.map((id) => map.get(id)).filter(Boolean)
@@ -487,6 +605,23 @@ export class RegService {
       /* v1.3.5.10：上一条（同条目、更早）的数值与时间，卡片上显示「上次…」 */
       prev: prevs && prevs.get(String(r.id)) ? prevs.get(String(r.id)) : null,
     };
+  }
+
+  /**
+   * v1.4.1.3：按 id 取一条登记（提交页改成独立页面后，编辑态要自己拉数据）。
+   * 口径与列表一致：entryView 带出附件视图 / 总数值 / 判定结果。
+   */
+  async getEntry(id: string, owner: string) {
+    const row = await prisma.regEntry.findFirst({
+      where: { id: String(id || ''), owner: String(owner || '') },
+      include: {
+        tracker: { select: { id: true, name: true, valueType: true, unit: true, portion: true, desc: true } },
+        tagLinks: { select: { tag: { select: { name: true } } } },
+      },
+    });
+    if (!row) return null;
+    const views = await this.resolveAttachments(parseArr(row.attachments));
+    return this.entryView(row, views);
   }
 
   /**
@@ -576,6 +711,9 @@ export class RegService {
         amount: signedAmount,
         quantity,
         direction,
+        /* v1.4.1.3：子清单组 / 条件判断随记录一起落库（JSON 文本列） */
+        subGroups: JSON.stringify(normSubGroups(input.subGroups)),
+        conditions: JSON.stringify(normConditions(input.conditions)),
         currency: REG_CURRENCIES.includes(String(input.currency || '')) ? String(input.currency || '') : '',
         attachments: JSON.stringify(Array.isArray(input.attachments) ? input.attachments.map(String).slice(0, 30) : []),
         docNoteId: String(input.docNoteId || ''),
@@ -631,6 +769,9 @@ export class RegService {
         ...(input.quantity === undefined || input.quantity === ''
           ? {}
           : { quantity: num(input.quantity, existed.quantity) }),
+        /* v1.4.1.3：子清单组 / 条件判断（给定才覆盖，空数组 = 清空） */
+        ...(input.subGroups === undefined ? {} : { subGroups: JSON.stringify(normSubGroups(input.subGroups)) }),
+        ...(input.conditions === undefined ? {} : { conditions: JSON.stringify(normConditions(input.conditions)) }),
         ...(input.currency === undefined
           ? {}
           : { currency: REG_CURRENCIES.includes(String(input.currency)) ? String(input.currency) : existed.currency }),
@@ -727,26 +868,34 @@ export class RegService {
     return v instanceof Date ? v : null;
   }
 
-  /** 纵轴口径：数值 = amount × 份量；份量 = 份量 */
+  /**
+   * 纵轴口径：数值 = amount × 份量 + Σ(子清单组 数值×份量)；份量 = 份量 + Σ(子项份量)。
+   * v1.4.1.3（需求）：子清单组要一起算进统计。
+   */
   private metricOf(r: any, axisY: string): number {
     const qty = r.quantity === 0 || r.quantity === undefined || r.quantity === null ? 1 : num(r.quantity, 1);
-    return axisY === 'quantity' ? qty : num(r.amount) * qty;
+    const subs = parseSubGroups(r.subGroups);
+    if (axisY === 'quantity') return qty + subQtyOf(subs);
+    return num(r.amount) * qty + subTotalOf(subs);
   }
 
   /**
    * v1.4.1.1（需求：统计类型=时长时改按天数算）
    * 时长 = 截止时间 - 起始时间；没有起始时间就减发生时间，再没有就减登记时间。
    * 结果统一换算成「天」（保留两位小数），后续统计与图表都按天运算。
+   * v1.4.1.3：子清单组的数值也按天加到时长上（与前面「一起计算」的口径一致）。
    */
   private durationDaysOf(r: any): number {
+    const subs = parseSubGroups(r.subGroups);
+    const extra = subTotalOf(subs);
     const due = r?.dueAt ? new Date(r.dueAt).getTime() : NaN;
-    if (!Number.isFinite(due)) return 0;
+    if (!Number.isFinite(due)) return Math.round(extra * 100) / 100;
     const start = r?.startAt ? new Date(r.startAt).getTime() : NaN;
     const occurred = r?.occurredAt ? new Date(r.occurredAt).getTime() : NaN;
     const created = r?.createdAt ? new Date(r.createdAt).getTime() : NaN;
     const base = [start, occurred, created].find((t) => Number.isFinite(t));
-    if (!Number.isFinite(base as number)) return 0;
-    return Math.round(((due - (base as number)) / 86400000) * 100) / 100;
+    if (!Number.isFinite(base as number)) return Math.round(extra * 100) / 100;
+    return Math.round(((due - (base as number)) / 86400000 + extra) * 100) / 100;
   }
 
   /**
@@ -866,9 +1015,10 @@ export class RegService {
     const unitKeys = new Set<string>();
     for (const r of rows) {
       const m = durationMode ? this.durationDaysOf(r) : this.metricOf(r, axisY);
-      const v = durationMode ? m : num(r.amount) * (r.quantity === 0 ? 1 : num(r.quantity, 1));
+      /* 旧图表（圆环 / 条形 / 雷达）一直用「数值」口径，与纵轴选择无关 —— 保持原样 */
+      const v = durationMode ? m : this.metricOf(r, 'value');
       total += m;
-      quantity += num(r.quantity, 1);
+      quantity += num(r.quantity, 1) + subQtyOf(parseSubGroups(r.subGroups));
       if (m > max) max = m;
       if (m < min) min = m;
       const k = bucketKey(r.occurredAt, bucket);

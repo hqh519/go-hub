@@ -81,6 +81,14 @@ let RegController = class RegController {
             pageSize: Number(q.pageSize) || 20,
         });
     }
+    async entry(req, id) {
+        const { viewer } = this.ctx(req);
+        const row = await this.reg.getEntry(id, viewer);
+        if (!row) {
+            throw new common_1.HttpException({ success: false, message: '登记不存在或无权查看' }, common_1.HttpStatus.NOT_FOUND);
+        }
+        return row;
+    }
     async exportCsv(req, res, instanceId) {
         const { viewer } = this.ctx(req);
         const csv = await this.reg.exportCsv(viewer, instanceId || '');
@@ -254,6 +262,14 @@ __decorate([
     __metadata("design:paramtypes", [Object, Object]),
     __metadata("design:returntype", Promise)
 ], RegController.prototype, "entries", null);
+__decorate([
+    (0, common_1.Get)('entries/:id'),
+    __param(0, (0, common_1.Req)()),
+    __param(1, (0, common_1.Param)('id')),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [Object, String]),
+    __metadata("design:returntype", Promise)
+], RegController.prototype, "entry", null);
 __decorate([
     (0, common_1.Get)('export'),
     __param(0, (0, common_1.Req)()),

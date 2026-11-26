@@ -6,7 +6,7 @@ var __decorate = (this && this.__decorate) || function (decorators, target, key,
     return c > 3 && r && Object.defineProperty(target, key, r), r;
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.RegService = exports.REG_AXIS_Y = exports.REG_AXIS_X = exports.REG_CURRENCIES = exports.REG_VALUE_TYPES = void 0;
+exports.RegService = exports.REG_CONDITION_OPS = exports.REG_AXIS_Y = exports.REG_AXIS_X = exports.REG_CURRENCIES = exports.REG_VALUE_TYPES = void 0;
 const common_1 = require("@nestjs/common");
 const prisma_1 = require("../common/prisma");
 const tags_1 = require("../common/tags");
@@ -45,6 +45,84 @@ function parseArr(raw) {
     catch (e) {
         return [];
     }
+}
+exports.REG_CONDITION_OPS = ['>', '>=', '=', '<=', '<', '!='];
+function normSubGroups(raw) {
+    let arr = raw;
+    if (typeof raw === 'string') {
+        try {
+            arr = JSON.parse(raw);
+        }
+        catch (e) {
+            arr = [];
+        }
+    }
+    if (!Array.isArray(arr))
+        return [];
+    return arr.slice(0, 50).map((g) => {
+        const dir = Number(g?.direction);
+        const direction = [-1, 0, 1].includes(Math.round(dir)) ? Math.round(dir) : 0;
+        const amount = num(g?.amount, 0);
+        const qty = g?.quantity === '' || g?.quantity === undefined || g?.quantity === null ? 1 : num(g.quantity, 1);
+        return {
+            name: text(g?.name, 60),
+            direction,
+            amount: direction === 1 ? Math.abs(amount) : (direction === -1 ? -Math.abs(amount) : amount),
+            quantity: qty === 0 ? 1 : qty,
+        };
+    }).filter((g) => !!g.name || g.amount !== 0);
+}
+function normConditions(raw) {
+    let arr = raw;
+    if (typeof raw === 'string') {
+        try {
+            arr = JSON.parse(raw);
+        }
+        catch (e) {
+            arr = [];
+        }
+    }
+    if (!Array.isArray(arr))
+        return [];
+    return arr.slice(0, 20).map((c) => ({
+        op: exports.REG_CONDITION_OPS.includes(String(c?.op || '')) ? String(c.op) : '>',
+        value: num(c?.value, 0),
+        result: text(c?.result, 40),
+    })).filter((c) => !!c.result);
+}
+function parseSubGroups(raw) {
+    return normSubGroups(raw);
+}
+function parseConditions(raw) {
+    return normConditions(raw);
+}
+function subTotalOf(list) {
+    return (list || []).reduce((sum, g) => sum + num(g.amount) * (g.quantity === 0 ? 1 : num(g.quantity, 1)), 0);
+}
+function subQtyOf(list) {
+    return (list || []).reduce((sum, g) => sum + (g.quantity === 0 ? 1 : num(g.quantity, 1)), 0);
+}
+function verdictOf(total, list) {
+    let hit = '';
+    for (const c of list || []) {
+        const v = num(c.value, 0);
+        let ok = false;
+        if (c.op === '>')
+            ok = total > v;
+        else if (c.op === '>=')
+            ok = total >= v;
+        else if (c.op === '=')
+            ok = total === v;
+        else if (c.op === '<=')
+            ok = total <= v;
+        else if (c.op === '<')
+            ok = total < v;
+        else if (c.op === '!=')
+            ok = total !== v;
+        if (ok)
+            hit = c.result;
+    }
+    return hit;
 }
 function isoWeek(d) {
     const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
@@ -295,7 +373,7 @@ let RegService = class RegService {
             where: { trackerId: { in: ids }, owner: String(owner || ''), instanceId, deletedAt: null, occurredAt: { lte: new Date(latest) } },
             orderBy: { occurredAt: 'desc' },
             take: 1000,
-            select: { id: true, trackerId: true, occurredAt: true, amount: true, quantity: true, tracker: { select: { unit: true, portion: true } } },
+            select: { id: true, trackerId: true, occurredAt: true, amount: true, quantity: true, subGroups: true, tracker: { select: { unit: true, portion: true } } },
         });
         for (const r of rows) {
             const at = r.occurredAt.getTime();
@@ -304,7 +382,7 @@ let RegService = class RegService {
                 continue;
             map.set(String(r.id), {
                 occurredAt: prev.occurredAt.getTime(),
-                value: num(prev.amount) * (prev.quantity === 0 ? 1 : num(prev.quantity, 1)),
+                value: num(prev.amount) * (prev.quantity === 0 ? 1 : num(prev.quantity, 1)) + subTotalOf(parseSubGroups(prev.subGroups)),
                 unit: String(prev.tracker?.unit || ''),
                 portion: String(prev.tracker?.portion || ''),
             });
@@ -316,6 +394,12 @@ let RegService = class RegService {
         const tagLinks = Array.isArray(r.tagLinks) ? r.tagLinks : [];
         const ids = parseArr(r.attachments);
         const map = views || null;
+        const subGroups = parseSubGroups(r.subGroups);
+        const conditions = parseConditions(r.conditions);
+        const durationDays = this.durationDaysOf(r);
+        const total = String(tracker?.valueType || '') === 'duration'
+            ? durationDays
+            : num(r.amount) * (r.quantity === 0 ? 1 : num(r.quantity, 1)) + subTotalOf(subGroups);
         return {
             ...r,
             tracker,
@@ -330,11 +414,29 @@ let RegService = class RegService {
             updatedAt: r.updatedAt ? r.updatedAt.getTime() : 0,
             tags: tagLinks.map((l) => String(l?.tag?.name || '')).filter(Boolean),
             attachments: ids,
+            subGroups,
+            conditions,
+            total: Math.round(total * 10000) / 10000,
+            durationDays,
+            verdict: verdictOf(total, conditions),
             attachmentViews: map
                 ? ids.map((id) => map.get(id)).filter(Boolean)
                 : [],
             prev: prevs && prevs.get(String(r.id)) ? prevs.get(String(r.id)) : null,
         };
+    }
+    async getEntry(id, owner) {
+        const row = await prisma_1.prisma.regEntry.findFirst({
+            where: { id: String(id || ''), owner: String(owner || '') },
+            include: {
+                tracker: { select: { id: true, name: true, valueType: true, unit: true, portion: true, desc: true } },
+                tagLinks: { select: { tag: { select: { name: true } } } },
+            },
+        });
+        if (!row)
+            return null;
+        const views = await this.resolveAttachments(parseArr(row.attachments));
+        return this.entryView(row, views);
     }
     async attachmentViews(ids, owner) {
         const uniq = Array.from(new Set((Array.isArray(ids) ? ids : []).map(String).filter(Boolean))).slice(0, 60);
@@ -418,6 +520,8 @@ let RegService = class RegService {
                 amount: signedAmount,
                 quantity,
                 direction,
+                subGroups: JSON.stringify(normSubGroups(input.subGroups)),
+                conditions: JSON.stringify(normConditions(input.conditions)),
                 currency: exports.REG_CURRENCIES.includes(String(input.currency || '')) ? String(input.currency || '') : '',
                 attachments: JSON.stringify(Array.isArray(input.attachments) ? input.attachments.map(String).slice(0, 30) : []),
                 docNoteId: String(input.docNoteId || ''),
@@ -465,6 +569,8 @@ let RegService = class RegService {
                 ...(input.quantity === undefined || input.quantity === ''
                     ? {}
                     : { quantity: num(input.quantity, existed.quantity) }),
+                ...(input.subGroups === undefined ? {} : { subGroups: JSON.stringify(normSubGroups(input.subGroups)) }),
+                ...(input.conditions === undefined ? {} : { conditions: JSON.stringify(normConditions(input.conditions)) }),
                 ...(input.currency === undefined
                     ? {}
                     : { currency: exports.REG_CURRENCIES.includes(String(input.currency)) ? String(input.currency) : existed.currency }),
@@ -540,19 +646,24 @@ let RegService = class RegService {
     }
     metricOf(r, axisY) {
         const qty = r.quantity === 0 || r.quantity === undefined || r.quantity === null ? 1 : num(r.quantity, 1);
-        return axisY === 'quantity' ? qty : num(r.amount) * qty;
+        const subs = parseSubGroups(r.subGroups);
+        if (axisY === 'quantity')
+            return qty + subQtyOf(subs);
+        return num(r.amount) * qty + subTotalOf(subs);
     }
     durationDaysOf(r) {
+        const subs = parseSubGroups(r.subGroups);
+        const extra = subTotalOf(subs);
         const due = r?.dueAt ? new Date(r.dueAt).getTime() : NaN;
         if (!Number.isFinite(due))
-            return 0;
+            return Math.round(extra * 100) / 100;
         const start = r?.startAt ? new Date(r.startAt).getTime() : NaN;
         const occurred = r?.occurredAt ? new Date(r.occurredAt).getTime() : NaN;
         const created = r?.createdAt ? new Date(r.createdAt).getTime() : NaN;
         const base = [start, occurred, created].find((t) => Number.isFinite(t));
         if (!Number.isFinite(base))
-            return 0;
-        return Math.round(((due - base) / 86400000) * 100) / 100;
+            return Math.round(extra * 100) / 100;
+        return Math.round(((due - base) / 86400000 + extra) * 100) / 100;
     }
     async stats(q) {
         const instanceId = String(q.instanceId || '');
@@ -629,9 +740,9 @@ let RegService = class RegService {
         const unitKeys = new Set();
         for (const r of rows) {
             const m = durationMode ? this.durationDaysOf(r) : this.metricOf(r, axisY);
-            const v = durationMode ? m : num(r.amount) * (r.quantity === 0 ? 1 : num(r.quantity, 1));
+            const v = durationMode ? m : this.metricOf(r, 'value');
             total += m;
-            quantity += num(r.quantity, 1);
+            quantity += num(r.quantity, 1) + subQtyOf(parseSubGroups(r.subGroups));
             if (m > max)
                 max = m;
             if (m < min)

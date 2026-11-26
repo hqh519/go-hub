@@ -74,6 +74,14 @@
                             <font-awesome-icon icon="location-dot" />{{ item.placeName }}
                         </span>
                         <span class="reg-item-amount" :class="amountClass(item)">{{ fmtAmount(item) }}</span>
+                        <!--
+                            v1.4.1.3（需求）：条件判断的结果放在数值后面 —— 它在卡片上是一条
+                            「结论」，与时间 / 地点 / 数值同属首行的摘要信息；放在标题或详情里
+                            会被长文本挤掉，放在标签行又太靠下，扫一眼看不到。
+                        -->
+                        <span v-if="item.verdict" class="reg-item-verdict" :title="$t('reg.condResult')">
+                            {{ item.verdict }}
+                        </span>
                     </div>
 
                     <!-- v1.3.5.10：条目挪到时间行的下一行，并带上「上次 … / … 天前」 -->
@@ -222,27 +230,32 @@
             @metadata-updated="onDetailMetadata"
         />
 
-        <RegEntryDialog
-            v-model="dialogVisible"
-            :instance-id="instanceId"
-            :entry="editing"
-            @saved="onSaved"
-        />
+        <!-- v1.4.1.3：登记提交表单改成独立页面（/reg/new、/reg/edit/:id），这里不再挂弹窗 -->
     </section>
 </template>
 
 <script>
 import fetchWithAuth from '@/utils/fetchWithAuth';
-import RegEntryDialog from './RegEntryDialog.vue';
 import MediaPreviewOverlay from '@/components/dashboard/MediaPreviewOverlay.vue';
 import FileDetailDialog from '@/components/dashboard/FileDetailDialog.vue';
 import { extOf, formatSize } from '@/utils/notes';
 import { buildFileDetail } from '@/utils/fileDetail';
 import { videoPoster } from '@/utils/videoPoster';
 
+/**
+ * v1.4.1.3：子清单组合计（数值 × 份量）。
+ * 与后端 subTotalOf 同一套规则 —— 卡片上的数值必须和登记管理页的统计对得上。
+ */
+const subTotalOf = (item) => ((item && item.subGroups) || []).reduce((sum, g) => {
+    const q = Number(g && g.quantity);
+    const qty = !Number.isFinite(q) || q === 0 ? 1 : q;
+    const a = Number(g && g.amount);
+    return sum + (Number.isFinite(a) ? a : 0) * qty;
+}, 0);
+
 export default {
     name: 'RegPanel',
-    components: { RegEntryDialog, MediaPreviewOverlay, FileDetailDialog },
+    components: { MediaPreviewOverlay, FileDetailDialog },
     props: {
         instanceId: { type: String, default: '' },
         /* v1.3.6：回收站模式（只列已删除，操作改为恢复 / 彻底删除） */
@@ -262,8 +275,6 @@ export default {
             filterTag: '',
             range: 'all',
             keyword: '',
-            dialogVisible: false,
-            editing: null,
             exporting: false,
             /* 一行最多几个附件：桌面 10 / 移动 6（尺寸不变，超出叠 +N） */
             narrow: false,
@@ -422,9 +433,17 @@ export default {
             this.expanded = { ...this.expanded, [item.id]: !this.expanded[item.id] };
             this.$nextTick(this.measureEvents);
         },
+        /**
+         * v1.4.1.3（需求）：编辑改成进独立页面（不再是弹窗）。
+         * back 带上当前列表地址，保存 / 取消后回到原来的筛选与页码。
+         */
         openEdit(item) {
-            this.editing = item;
-            this.dialogVisible = true;
+            const id = String((item && item.id) || '');
+            if (!id) return;
+            this.$router.push({
+                path: `/reg/edit/${encodeURIComponent(id)}`,
+                query: { instanceId: this.instanceId || '', back: this.$route.fullPath },
+            }).catch(() => {});
         },
         onCommand(cmd, item) {
             if (cmd === 'edit') this.openEdit(item);
@@ -607,11 +626,6 @@ export default {
                 this.$message.error(e.message || this.$t('common.failed'));
             }
         },
-        onSaved() {
-            this.reload(this.page);
-            this.loadTrackers();
-            this.$emit('changed');
-        },
         fmtTime(ms) {
             const d = new Date(Number(ms) || 0);
             if (!Number.isFinite(d.getTime())) return '';
@@ -620,11 +634,22 @@ export default {
         },
         /** 数值前的正负号由「性质」决定；无性质就不加号，颜色也另算 */
         fmtAmount(item) {
-            const n = Number(item.amount) * (Number(item.quantity) || 1);
-            const v = Number.isFinite(n) ? n : 0;
+            /*
+             * v1.4.1.3（需求）：类型 = 时长时，数值改按「截止 - 起始」的天数显示
+             * （没有起始减发生时间，再没有减登记时间），与登记管理页的计算口径一致。
+             * 天数由后端 durationDays 给出 —— 两边同一份实现，不会各算一套。
+             */
+            const isDuration = String((item && item.tracker && item.tracker.valueType) || '') === 'duration';
             const dir = Number(item.direction) || 0;
-            const abs = Math.abs(v);
             const sign = dir === 1 ? '+' : (dir === -1 ? '-' : '');
+            if (isDuration) {
+                const days = Number(item.durationDays) || 0;
+                const abs = Math.abs(days);
+                return `${sign}${sign ? abs : days} 天`;
+            }
+            const n = Number(item.amount) * (Number(item.quantity) || 1) + subTotalOf(item);
+            const v = Number.isFinite(n) ? n : 0;
+            const abs = Math.abs(v);
             const unit = item.unit ? ` ${item.unit}${item.portion ? `/${item.portion}` : ''}` : '';
             return `${sign}${sign ? abs : v}${unit}`;
         },
@@ -795,6 +820,24 @@ export default {
 .reg-item-amount.is-plain {
     /* v1.3.6：既无 + 也无 - 的数值固定为 #646464，和红/绿都不撞色 */
     color: #646464;
+}
+
+/*
+ * v1.4.1.3：条件判断的结果胶囊 —— 贴在数值右侧，与数值同一行。
+ * 用主色浅底（不是红绿）：结果文字本身没有「涨跌」含义，跟着数值的红绿走会误导。
+ */
+.reg-item-verdict {
+    padding: 1px 8px;
+    border-radius: 999px;
+    background: var(--el-color-primary-light-9);
+    color: var(--el-color-primary);
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 17px;
+    max-width: 40%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 /* 条目行（时间行的下一行） */

@@ -1823,6 +1823,13 @@ const MEDIA_NODE_NAMES = ['image', 'video', 'audio', 'fileAttachment'];
 const LIST_NODE_NAMES = ['bulletList', 'orderedList', 'taskList'];
 
 /**
+ * v1.4.1.3：输入法上屏兜底只认「标点」这一个字符。
+ * 只在「DOM 选区刚好选中 1 个标点、编辑器状态却是折叠光标」时动手，
+ * 普通汉字 / 字母不参与（避免把正常的两字符选中误判成上屏残留）。
+ */
+const IME_PUNCT_RE = /^[，。、；：！？…—～·,.!?;:]["'“”‘’「」『』（）()【】《》〈〉]?$/;
+
+/**
  * 选中「点中的那个媒体节点」，返回它的文档位置；没点中返回 -1。
  *
  * 两条路都试，谁先成功用谁：
@@ -5088,6 +5095,8 @@ export default {
     },
     beforeUnmount() {
         window.removeEventListener('keydown', this.onKeydownGlobal);
+        // v1.4.1.3：解绑输入法上屏兜底（原生监听，绑在编辑器 DOM 上）
+        if (typeof this.unbindImeFix === 'function') this.unbindImeFix();
         if (this.onMathEditEvent) window.removeEventListener('gh-math-edit', this.onMathEditEvent);
         if (this.onTabRenameEvent) window.removeEventListener('gh-tab-rename', this.onTabRenameEvent);
         if (this.onTabLongPressEvent) window.removeEventListener('gh-tab-longpress', this.onTabLongPressEvent);
@@ -5272,6 +5281,12 @@ export default {
                     handleTextInput: (view, from, to, text) => this.onEditorTextInput(view, from, to, text),
                     handlePaste: (view, event) => this.onEditorPaste(view, event),
                     handleDrop: (view, event) => this.onEditorDrop(view, event),
+                    /*
+                     * v1.4.1.3（需求：打完中文标点光标跳到标点左侧、还闪一下选中菜单）
+                     * 输入法上屏的兜底不放 handleDOMEvents —— ProseMirror 对 compositionend
+                     * 有自己的内部处理，自定义钩子不一定被调用（实测调用不到）。
+                     * 改为在编辑器 DOM 上直接挂原生监听，见 bindImeFix / onCompositionEnd。
+                     */
                 },
                 onUpdate: () => this.onEditorUpdate(),
                 onSelectionUpdate: () => this.onSelectionChange(),
@@ -5286,6 +5301,8 @@ export default {
                  */
                 onBlur: () => {},
             }));
+            // v1.4.1.3：输入法上屏兜底（原生监听，见 bindImeFix / onCompositionEnd）
+            this.bindImeFix();
         },
 
         docOf(md) {
@@ -7919,6 +7936,98 @@ export default {
             for (const f of files) {
                 await this.uploadImage(f);
             }
+        },
+
+        /**
+         * 输入法上屏后的选区兜底（v1.4.1.3 需求：打完中文标点光标跑到标点左侧）。
+         *
+         * 现象：桌面端打「，」「。」这类中文标点，上屏完成后光标看着落在标点左侧，
+         * 并且「选中文本」浮层会闪一下；再敲一个字，刚打的标点被顶掉。
+         *
+         * 成因：中文输入法提交标点时走 composition 通道，Chromium 在上屏的最后一帧
+         * 会把这一个字符留成「选中态」（本意是让「继续组字」能替换掉刚提交的那一个
+         * 字符，拼音输入法改成别的字就靠这个）。ProseMirror 的 DOM observer 读到这个
+         * DOM 选区，就把 state.selection 同步成「选中一个字符」——于是光标画在标点
+         * 左侧、选中浮层被触发、下一次输入变成「替换这个标点」。
+         *
+         * 处理：上屏后等一拍（让 DOM observer 先跑完），若选区正好是一个标点字符、
+         * 且距这次上屏不超过 600ms，就把编辑器选区收成该字符右侧的折叠光标。
+         * 走 transaction 而不是直接改 DOM 选区——后者只改画面，state 里还是选中态，
+         * 浮层与「替换」的毛病都还在。用户手动拖选 / 双击选中的标点不受影响：
+         * 那时距上屏早已超过 600ms。
+         *
+         * 为什么要复查三拍：输入法 / Chromium 有时会在 compositionend 之后再把 DOM
+         * 选区写回去一次（尤其 Safari 与部分第三方输入法），只修一次会被覆盖。
+         */
+        bindImeFix() {
+            const dom = this.editor?.view?.dom;
+            if (!dom) return;
+            this.unbindImeFix();
+            this._imeDom = dom;
+            this._imeHandler = (event) => this.onCompositionEnd(this.editor?.view, event);
+            /*
+             * 用原生监听而不是 ProseMirror 的 editorProps.handleDOMEvents：
+             * PM 对 composition 有一整套内部处理，自定义钩子实测拿不到这个事件。
+             */
+            dom.addEventListener('compositionend', this._imeHandler);
+        },
+
+        unbindImeFix() {
+            if (this._imeDom && this._imeHandler) this._imeDom.removeEventListener('compositionend', this._imeHandler);
+            this._imeDom = null;
+            this._imeHandler = null;
+        },
+
+        onCompositionEnd(view, event) {
+            const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+            this._imeCommitAt = now();
+            const fix = (attempt) => {
+                const v = this.editor && this.editor.view;
+                if (!v || (view && v !== view)) return;
+                const sel = v.state.selection;
+                const expire = now() - this._imeCommitAt > 600;
+                /*
+                 * 只处理「正好选中一个标点」的情况：这是上屏残留的特征。
+                 * 折叠光标（正常情况）什么都不做；选中多个字符是用户的选择，也不动。
+                 */
+                if (!sel.empty && sel.to - sel.from === 1) {
+                    const picked = v.state.doc.textBetween(sel.from, sel.to, '\n', '\n');
+                    if (picked && IME_PUNCT_RE.test(picked) && !expire) {
+                        try {
+                            /* 走 transaction：DOM 选区跟着 state 同步，浮层也随之收起 */
+                            v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, sel.to)));
+                        } catch (e) {
+                            /* 位置失效（比如同一拍还有别的输入）就放弃，不影响正文 */
+                        }
+                    }
+                } else if (!expire && typeof window !== 'undefined' && window.getSelection) {
+                    /*
+                     * state 已经收干净，但 DOM 选区还被写回选中态（更常见的一种：
+                     * Chromium 只改 DOM 选区，PM 的 state 还是折叠的）。
+                     * 这时再 dispatch 没有意义（state 没变，PM 不会重画选区），
+                     * 直接收 DOM 选区 —— 此时 state 是对的，不会留下「隐形替换」。
+                     */
+                    const s = window.getSelection();
+                    if (s && !s.isCollapsed && v.dom.contains(s.anchorNode) && IME_PUNCT_RE.test(String(s))) {
+                        try {
+                            const r = document.createRange();
+                            r.setStart(s.focusNode, s.focusOffset);
+                            r.collapse(true);
+                            s.removeAllRanges();
+                            s.addRange(r);
+                        } catch (e) {
+                            /* 选区跨节点等异常情况：放弃 */
+                        }
+                    }
+                }
+                /* 0ms / 16ms / 56ms 三拍，覆盖「输入法晚一拍写回选区」的情况 */
+                if (attempt < 2 && typeof setTimeout === 'function') {
+                    setTimeout(() => fix(attempt + 1), attempt === 0 ? 16 : 40);
+                }
+            };
+            if (typeof setTimeout === 'function') setTimeout(() => fix(0), 0);
+            /* 不吞事件：交回 ProseMirror 自己的 compositionend 处理 */
+            return false;
         },
 
         /**
@@ -10842,6 +10951,21 @@ export default {
                 return;
             }
             /*
+             * v1.4.1.3（需求：打完标点会闪一下选中文本菜单）
+             * 上屏后 600ms 内出现的「只选中一个标点」不算用户选择 —— 它是输入法提交
+             * 那一下的残留选区（onCompositionEnd 已把选区收回标点右侧，这里再兜一层，
+             * 保证浮层不会闪）。真正的拖选 / 双击选中不在此列：那已经超出这个时间窗。
+             */
+            if (
+                picked.length === 1 &&
+                IME_PUNCT_RE.test(picked) &&
+                this._imeCommitAt &&
+                (typeof performance !== 'undefined' ? performance.now() : Date.now()) - this._imeCommitAt < 600
+            ) {
+                this.bubble.open = false;
+                return;
+            }
+            /*
              * v1.3.3.3（需求：内容块是 h 标题时选中文本不显示工具栏）
              * 标题的字号/颜色由「样式设置」统一决定，单段标题不需要逐个调格式；
              * 更重要的是浮层会挡住标题本身，选个标题名想复制都看不见。
@@ -10864,6 +10988,17 @@ export default {
     height: 100%;
     min-height: 0;
     background: var(--el-bg-color);
+    /*
+     * v1.4.1.3（需求）：标签栏下方 / 标记栏上方这两条分隔线在白天模式看不见。
+     * 原因：它们用的是 --el-border-color-lighter（#ebeef5），而白天编辑区铺的是
+     * 护眼绿 #C7EDCC —— 浅灰压在浅绿上几乎没有对比度，缩放到 100% 就是「没有线」。
+     * 这里单独给编辑器定义一条分隔线色：白天用半透明黑（在任何浅色底上都能看见，
+     * 换了自定义底色也不用改样式），夜间换半透明白，深浅两套都不刺眼。
+     */
+    --me-divider: rgba(0, 0, 0, 0.15);
+}
+.me-root.theme-dark {
+    --me-divider: rgba(255, 255, 255, 0.18);
 }
 
 /*
@@ -10960,7 +11095,8 @@ export default {
     /* v1.3.4（需求）：标签行高度在上一版基础上 -4px，标签仍靠 align-items 垂直居中 */
     min-height: 0;
     padding: 4px 16px;
-    border-bottom: 1px solid var(--el-border-color-lighter);
+    /* v1.4.1.3：改用编辑区自己的分隔线色（白天在护眼绿底上也看得见） */
+    border-bottom: 1px solid var(--me-divider, var(--el-border-color-lighter));
 }
 .me-tag {
     display: inline-flex;
@@ -11616,7 +11752,8 @@ export default {
     gap: 6px;
     min-height: 30px;
     padding: 4px 16px;
-    border-top: 1px solid var(--el-border-color-lighter);
+    /* v1.4.1.3：与标签栏同一条分隔线色 */
+    border-top: 1px solid var(--me-divider, var(--el-border-color-lighter));
     background: var(--me-bg, transparent);
 }
 .me-marker-chip {

@@ -1118,6 +1118,22 @@ const ZH = {
       ]
     },
     {
+      id: 'whatsnew-1413',
+      title: '八十三、v1.4.1.3 更新要点',
+      intro: '这一版把登记表单从弹窗改成了独立页面，并在表单里加了「子清单组」与「条件判断」两项：子清单组的数值会与主条目的「数值 × 份量」一起参与计算，条件判断则按总数值给出一个结果（优秀 / 及格 / 超标……），结果显示在「我的发布 → 登记」的卡片上。登记列表里的「时长」类型改为按「截止时间 − 起始时间」显示天数，与登记管理页口径一致。描述与详情输入框的默认高度都改为 2 行。编辑器修掉了中文标点打完光标跳到标点左侧、并闪一下选中菜单的问题；记事与待办编辑页在白天模式下，标签栏下方与标记栏上方的两条分隔线也恢复可见。',
+      items: [
+        { t: '登记表单改成独立页面', d: '以前点「添加登记」「编辑」都是弹窗盖在页面上，内容一多就要在小窗里滚。现在打开的是独立页面（新建 /reg/new，编辑 /reg/edit/:id），顶栏有页面切换、标题和「取消 / 保存」，底部还有一条带附件数量的操作栏。编辑时地址栏里带登记 ID，刷新不会丢；保存或取消会回到进入前的页面。' },
+        { t: '新增「子清单组」', d: '表单里多了一块「子清单组」，一行一个子项：名称、性质（增进 / 减出 / 不变）、数值、份量，可以无限添加。计算规则是「默认数值 × 默认份量 + 各子项数值 × 子项份量」，性质决定正负号（减出取负、不变按原样）。子项合计实时显示在区块标题右侧，条目的总数值也会跟着变。' },
+        { t: '其他类型一并调整', d: '份量口径（统计时按份量算）会把子项的份量也加进去；时长类型会在「截止 − 起始」的天数上再加子项合计；登记管理页的统计、上一条对比、我的发布列表全部按同一套规则计算，不会出现「表单里是一个数、列表里是另一个数」。' },
+        { t: '新增「条件判断」', d: '可以设置若干条「运算符 + 判断值 → 结果」，运算符有大于、大于等于、等于、小于等于、小于、不等于六种，可无限添加。命中多条时以最后一组为准（从下往上覆盖，写的时候把更宽松的条件放上面、更严格的放下面即可）。区块顶部会实时显示当前总数值与将要得出的结果。' },
+        { t: '结果展示在登记卡片上', d: '判断出来的结果显示在「我的发布 → 登记」卡片首行的数值右边，做成一个小胶囊，比如「33 及格」。没有设置条件或没有命中任何一条时不显示，卡片布局与原来一致。' },
+        { t: '「时长」类型按天数显示', d: '我的发布里，类型为「时长」的登记不再显示数值，改为显示「N 天」：用截止时间减去起始时间，没有起始时间就减发生时间，再没有就减登记时间，换算成天并保留两位小数，与登记管理页的算法完全一致。' },
+        { t: '描述与详情默认 2 行', d: '登记表单里「描述」与「详情」两个输入框的默认高度都改成 2 行（内容多了仍会自动长高），打开表单时不会再出现一大片空白输入区，一屏能看到更多字段。' },
+        { t: '编辑器：中文标点光标不再跳到左边', d: '在桌面端打「，」「。」这类中文标点，上屏后光标会跑到标点左侧，同时闪一下「选中文本」浮层，接着输入还会把刚打的标点顶掉。原因是输入法提交标点时会把那一个字符留成选中态，让「继续组字」能替换它，而编辑器把这个临时选区当成了真实选区。现在上屏后会把这种「只选中一个标点」的临时状态收成标点右侧的光标，浮层也不再闪；真正手动选中一段文字时浮层照常出现。' },
+        { t: '白天模式的分隔线恢复了', d: '记事与待办编辑页在白天模式下，标签栏下方、标记栏上方那两条分隔线用的是「浅色主题的边框色」，浅到几乎看不见。现在改用按主题取色的分隔线（白天 15% 黑、夜间 18% 白），两条线在白天也清晰可辨，夜间对比度不变。' }
+      ]
+    },
+    {
       id: 'whatsnew-1412',
       title: '八十二、v1.4.1.2 更新要点',
       intro: '这一版主要修发布页登记表单的三处体验问题，并把记事的「标记」挪到正文末尾。登记表单：提交或关闭一次后再打开，「详情」输入框不再整块消失；「条目」下面新增「描述」，默认 3 行、最多 5 行，跟随条目锁定，在登记设置的条目编辑里也能改；「详情」自动增高封顶改为视口高度的 35%，超出部分在框内滚动。编辑器背景在切换全局配色（含自动到点切夜间）时实时跟着变，不用再刷新页面。文档树节点设置里的「点击目录节点展开子级」现在能正常保存。记事编辑页的「标记」从标题栏下一行移到正文最后一行的下面，样式与标签栏一致，背景与编辑区同色，已有标记显示为可点 × 清除的胶囊。',
@@ -2723,6 +2739,22 @@ const EN = {
         { t: 'Zero line and mobile tooltip', d: 'The value-0 grid line becomes a dashed line with theme-aware colour (light grey in dark mode so it does not disappear). Tapping outside the chart on a phone hides the tooltip.' },
         { t: 'No more manual cache clearing', d: 'The entry HTML is served with no-store while hashed assets stay immutable; a small version watcher compares the entry script and reloads once when a new build is detected. Upgrades are picked up on the next visit.' },
         { t: 'Upgrade compatibility', d: 'The register table gains a deleted_at column (NULL for all existing rows, meaning not deleted). The unit table was confirmed unused before being dropped. Nothing else changes, so existing data upgrades in place.' }
+      ]
+    },
+    {
+      id: 'en-whatsnew-1413',
+      title: '83. What is new in v1.4.1.3',
+      intro: 'This release turns the register form from a dialog into a standalone page and adds two blocks to it: sub-items and conditions. Sub-item values are folded into the main amount times quantity, while conditions turn the resulting total into a verdict (excellent, pass, over limit and so on) shown on the register card in My posts. Duration entries now show days computed as due date minus start date, matching the register page. Description and Details both start at two rows. The editor no longer jumps the caret to the left of a Chinese punctuation mark or flashes the selection menu, and the two dividers in the notes and todo editors are visible in light mode again.',
+      items: [
+        { t: 'Register form is a page now', d: 'Adding and editing an entry used to open a dialog on top of the page, which meant scrolling inside a small box once the form grew. Each now opens a standalone page (/reg/new to create, /reg/edit/:id to edit) with the page switcher, a title and Cancel / Save on the header, plus a footer bar carrying the attachment count. The entry id is part of the URL, so a refresh keeps the draft, and Save or Cancel returns to where you came from.' },
+        { t: 'Sub-items', d: 'The form gains a sub-items block with one row per item: name, direction (increase, decrease, unchanged), amount and quantity, with no limit on how many you add. The rule is main amount times main quantity plus every sub-item amount times its quantity; direction decides the sign, so decrease subtracts and unchanged keeps the value as typed. The running subtotal sits next to the block title and the entry total updates as you type.' },
+        { t: 'Other types follow the same rule', d: 'The quantity metric adds sub-item quantities, duration entries add the sub-item total to the day count, and the register page statistics, previous-entry comparison and My posts list all use the same maths, so the number in the form and the number in the list always agree.' },
+        { t: 'Conditions', d: 'Any number of conditions can be defined, each an operator plus a threshold and a verdict: greater than, greater than or equal, equal, less than or equal, less than and not equal. When several match, the last one wins, so put looser rules above stricter ones. The block header previews the current total and the verdict it would produce.' },
+        { t: 'Verdict on the register card', d: 'The verdict appears as a small pill right after the amount on the first line of a register card in My posts, for example 33 pass. Cards without conditions, or where nothing matched, are unchanged.' },
+        { t: 'Duration entries show days', d: 'Register entries of type duration no longer show a raw amount but a day count: due date minus start date, falling back to the occurred date and then the created date, converted to days with two decimals - exactly what the register page computes.' },
+        { t: 'Description and Details start at two rows', d: 'Both fields open at two rows and still grow with their content, so the form no longer opens with a large empty box and more fields fit on one screen.' },
+        { t: 'Editor: Chinese punctuation keeps the caret on the right', d: 'Typing a Chinese comma or full stop on the desktop used to leave the caret to the left of the mark, flash the text selection menu and let the next keystroke overwrite the mark. Input methods leave that one character selected so a continued composition can replace it, and the editor treated the temporary selection as real. That single-character selection is now collapsed to the right of the mark and the menu no longer flashes, while selecting text by hand still shows it as before.' },
+        { t: 'Dividers are back in light mode', d: 'The dividers under the tag row and above the marker row in the notes and todo editors used a border colour meant for dark surfaces, which was almost invisible in light mode. They now use a theme-aware colour (15% black in light, 18% white in dark), so both lines read clearly in both modes.' }
       ]
     },
     {

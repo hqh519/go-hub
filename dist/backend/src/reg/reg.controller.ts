@@ -99,6 +99,17 @@ export class RegController {
     });
   }
 
+  /** v1.4.1.3：按 id 取一条登记（提交页改成独立页面后，编辑态自己拉数据） */
+  @Get('entries/:id')
+  async entry(@Req() req: Request, @Param('id') id: string) {
+    const { viewer } = this.ctx(req);
+    const row = await this.reg.getEntry(id, viewer);
+    if (!row) {
+      throw new HttpException({ success: false, message: '登记不存在或无权查看' }, HttpStatus.NOT_FOUND);
+    }
+    return row;
+  }
+
   /** v1.3.6：导出当前实例的登记数据（CSV，17 列） */
   @Get('export')
   async exportCsv(@Req() req: Request, @Res() res: Response, @Query('instanceId') instanceId?: string) {

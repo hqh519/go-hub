@@ -315,12 +315,7 @@
             </template>
         </UploadForm>
         </div>
-        <!-- v1.3.5.3：登记提交表单 -->
-        <RegEntryDialog
-            v-model="regDialogVisible"
-            :instance-id="currentInstanceId || ''"
-            @saved="() => {}"
-        />
+        <!-- v1.4.1.3：登记提交表单改成独立页面（/reg/new），不再是弹窗 -->
         <!-- v1.1.2：「记录」页点「瞬间」直接开编辑页，发布完成后把这一条追加到上方列表 -->
         <MomentPublishDialog
             v-model="recordDialogVisible"
@@ -482,7 +477,6 @@ import DirectoryTreePicker from '@/components/DirectoryTreePicker.vue'
 import DirectorySuggestionInput from '@/components/DirectorySuggestionInput.vue'
 import MomentPublishDialog from '@/components/notes/MomentPublishDialog.vue'
 import MemoCreateTypeDialog from '@/components/memo/MemoCreateTypeDialog.vue'
-import RegEntryDialog from '@/components/reg/RegEntryDialog.vue'
 import fetchWithAuth from '@/utils/fetchWithAuth'
 import { formatMomentTime } from '@/utils/notes'
 import backgroundManager from '@/mixins/backgroundManager'
@@ -532,7 +526,6 @@ export default {
             recordTab: false,
             recordDialogVisible: false,
             /** v1.3.5.3：登记提交表单 */
-            regDialogVisible: false,
             /** v1.3.9.1：发布模式「笔记」的「添加记事」类型选择弹窗 */
             memoCreateVisible: false,
             /** 本次会话里刚发布的内容（只放内存，刷新即清零，与「文件 / 链接」页的上传结果一致） */
@@ -866,7 +859,6 @@ export default {
         DirectorySuggestionInput,
         MomentPublishDialog,
         MemoCreateTypeDialog,
-        RegEntryDialog
     },
     methods: {
         /**
@@ -1041,9 +1033,9 @@ export default {
         },
         /** 点 app 图标：瞬间直接开编辑页，其余类型还没实装 */
         openRecordApp(app) {
-            /* v1.3.5.3：登记走独立表单，不打开瞬间编辑页 */
+            /* v1.3.5.3：登记走独立表单，不打开瞬间编辑页；v1.4.1.3 起改成整页 */
             if (app && app.kind === 'register') {
-                this.regDialogVisible = true
+                this.openRegForm()
                 return
             }
             /*
@@ -1060,6 +1052,17 @@ export default {
                 return
             }
             this.recordDialogVisible = true
+        },
+        /**
+         * v1.4.1.3（需求）：登记提交页改成独立页面 —— 从发布页点「登记」直接跳过去。
+         * back 带上首页地址，保存 / 取消后回到发布页（返回后默认回到「文件」模式，
+         * 与「发布页离开一次再回来」的既有行为一致）。
+         */
+        openRegForm() {
+            this.$router.push({
+                path: '/reg/new',
+                query: { instanceId: this.currentInstanceId || '', back: '/' },
+            }).catch(() => {})
         },
         /** 发布完成：按 id 拉回这一条，追加到列表顶部（刷新页面即清空） */
         /**

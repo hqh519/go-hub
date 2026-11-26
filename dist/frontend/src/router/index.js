@@ -489,6 +489,24 @@ const routes = [
     beforeEnter: manageAuthGuard
   },
   {
+    /*
+     * v1.4.1.3（需求）：登记提交页从弹窗改成独立页面。
+     *   /reg/new          新建（可带 ?tracker=条目名 预填、?back= 返回地址）
+     *   /reg/edit/:id     编辑（先 GET /api/reg/entries/:id 拉数据）
+     * 守卫同后台页：必须登录；实例与账户口径由后端按会话收窄。
+     */
+    path: '/reg/new',
+    name: 'regNew',
+    component: () => import('../views/RegEntryPage.vue'),
+    beforeEnter: manageAuthGuard
+  },
+  {
+    path: '/reg/edit/:id',
+    name: 'regEdit',
+    component: () => import('../views/RegEntryPage.vue'),
+    beforeEnter: manageAuthGuard
+  },
+  {
     // v1.1.2：文件引用明细页（文件详情 →「文件引用」→ 查看，新标签页打开）。
     // 只读页，登录即可访问；具体文件能不能看由后端按上传者 / 管理员判定。
     path: '/file-refs',
