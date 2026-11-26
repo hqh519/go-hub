@@ -1853,6 +1853,13 @@ const LIST_NODE_NAMES = ['bulletList', 'orderedList', 'taskList'];
 const IME_PUNCT_RE = /^[，。、；：！？…—～·,.!?;:]["'“”‘’「」『』（）()【】《》〈〉]?$/;
 
 /**
+ * v1.4.1.7：单个标点字符集合（不含宽窄配对），用于 beforeinput 判断。
+ * 用字符串而不是正则字符类 —— 里面引号、全角括号混在一起，正则里转义太容易写错。
+ */
+const IME_PUNCT_CHARS = '，。、；：！？…—～·,.!?;:"\'“”‘’「」『』（）()【】《》〈〉';
+const isImePunctChar = (s) => typeof s === 'string' && s.length === 1 && IME_PUNCT_CHARS.includes(s);
+
+/**
  * 选中「点中的那个媒体节点」，返回它的文档位置；没点中返回 -1。
  *
  * 两条路都试，谁先成功用谁：
@@ -8051,18 +8058,59 @@ export default {
             if (!dom) return;
             this.unbindImeFix();
             this._imeDom = dom;
-            this._imeHandler = (event) => this.onCompositionEnd(this.editor?.view, event);
             /*
-             * 用原生监听而不是 ProseMirror 的 editorProps.handleDOMEvents：
-             * PM 对 composition 有一整套内部处理，自定义钩子实测拿不到这个事件。
+             * v1.4.1.7（需求：中文标点上屏仍会闪一下选中菜单）
+             *
+             * 上一版把监听挂在编辑器 DOM 上，和 ProseMirror 自己的 composition
+             * 监听是同一个元素。同一个元素上的监听器按注册顺序触发，而 PM 先注册 ——
+             * 它的 compositionend 处理会同步 flush DOM observer、派发「选中一个字符」
+             * 的事务，`onSelectionUpdate` 在那时就跑了，此时 `_imeCommitAt` 还没写，
+             * 于是浮层照样闪一下，等我们的 fix 收掉选区才消失（光标位置是对的，
+             * 所以用户只看到菜单闪）。
+             *
+             * 改挂到 document 的捕获阶段：捕获自上而下，一定早于编辑器元素上的监听，
+             * 时间戳先落地，浮层的那道 600ms 闸门才真正拦得住。
              */
-            dom.addEventListener('compositionend', this._imeHandler);
+            const inside = (e) => {
+                const t = e?.target;
+                return !!t && (dom === t || dom.contains(t));
+            };
+            this._imeHandler = (event) => {
+                if (!inside(event)) return;
+                this.onCompositionEnd(this.editor?.view, event);
+            };
+            this._imeStartHandler = (event) => {
+                if (!inside(event)) return;
+                this._imeCommitAt = this.imeNow();
+            };
+            /*
+             * 有些输入法提交中文标点根本不走 composition（直接 insertText），
+             * 那条路径没有 compositionend，时间戳只能在这里补。
+             */
+            this._imeInputHandler = (event) => {
+                if (!inside(event)) return;
+                const type = String(event?.inputType || '');
+                if (!/^insert/.test(type)) return;
+                const data = event?.data;
+                if (isImePunctChar(data)) this._imeCommitAt = this.imeNow();
+            };
+            document.addEventListener('compositionend', this._imeHandler, true);
+            document.addEventListener('compositionstart', this._imeStartHandler, true);
+            document.addEventListener('beforeinput', this._imeInputHandler, true);
+        },
+
+        imeNow() {
+            return typeof performance !== 'undefined' ? performance.now() : Date.now();
         },
 
         unbindImeFix() {
-            if (this._imeDom && this._imeHandler) this._imeDom.removeEventListener('compositionend', this._imeHandler);
+            if (this._imeHandler) document.removeEventListener('compositionend', this._imeHandler, true);
+            if (this._imeStartHandler) document.removeEventListener('compositionstart', this._imeStartHandler, true);
+            if (this._imeInputHandler) document.removeEventListener('beforeinput', this._imeInputHandler, true);
             this._imeDom = null;
             this._imeHandler = null;
+            this._imeStartHandler = null;
+            this._imeInputHandler = null;
         },
 
         onCompositionEnd(view, event) {
@@ -9978,6 +10026,30 @@ export default {
                 }
             }
             /*
+             * v1.4.1.7（需求：在列表项下插入子内容规则）
+             * 这一段必须排在「回车插入实体换行」之前：
+             * 列表里的回车是结构操作（新建同级项 / 减少缩进 / 退出列表），
+             * 不是「插入一个换行」。开关开着时若先走硬换行，整张规则表都不生效。
+             * 顺序也不能反：先判「下级段落」（列表项里的第二个及以后的段落），
+             * 再判「列表项正文」。两条判断互斥，但下级段落离光标更近。
+             */
+            if (
+                this.mode === 'wysiwyg' &&
+                !event.shiftKey &&
+                !event.isComposing &&
+                event.keyCode !== 229 &&
+                !this.slash.open
+            ) {
+                if (event.key === 'Enter') {
+                    if (this.enterChildParagraph()) return true;
+                    if (this.enterCaretList()) return true;
+                }
+                if (event.key === 'Backspace') {
+                    if (this.backspaceChildParagraph()) return true;
+                    if (this.backspaceCaretList()) return true;
+                }
+            }
+            /*
              * v1.4.1（需求）：回车插入实体换行。
              * 开关开了以后，普通回车插入硬换行（保存下来就是 `<br>`），
              * 想新起段落用 Shift+Enter —— 反过来给，写作时才不会「想换行找不到键」。
@@ -9999,10 +10071,6 @@ export default {
                     this.onEditorUpdate();
                     return true;
                 }
-            }
-            if (this.mode === 'wysiwyg' && !event.shiftKey && !event.isComposing && event.keyCode !== 229) {
-                if (event.key === 'Enter' && this.enterListExit()) return true;
-                if (event.key === 'Backspace' && this.nestListIntoPrev()) return true;
             }
             if (event.key === 'Tab' && this.mode === 'wysiwyg') {
                 const ed = this.editor;
@@ -10167,49 +10235,256 @@ export default {
             return null;
         },
         /**
-         * v1.3.5.5（C8）：光标所在列表的上下文。
+         * v1.4.1.7（需求）：光标所在「列表项正文段落」的上下文。
          *
-         * 只在「折叠光标 + 列表项第一个段落 + 该段落为空 + 是最后一项」时返回，
-         * 其余情况一律 null，把行为交回 ProseMirror 原生处理。
+         * 与 v1.3.5.5 的 listContext 相比，不再要求「空项 + 末项」——
+         * 新的回车 / 退格规则要按「层级 + 是否空项」分别处理，判断全交给调用方。
+         *
+         * 返回：
+         *   level   —— 第几级列表（doc 下第一层列表就是 1 级）
+         *   index   —— 当前项在本级列表里的序号
+         *   count   —— 本级列表的项数
+         *   isEmpty —— 列表项正文段落是否为空（只有列表标识）
+         * 光标不在「列表项的第一个段落」里时返回 null（下级段落走另一套判断）。
          */
-        listContext() {
+        listCaretContext() {
             const ed = this.editor;
-            if (!ed) return null;
-            const { $from, empty } = ed.state.selection;
-            if (!empty) return null;
+            if (!ed || this.mode !== 'wysiwyg') return null;
+            const { state } = ed;
+            const { $from, empty } = state.selection;
+            if (!empty || !$from.parent.isTextblock) return null;
             const item = this.currentListItem();
             if (!item) return null;
-            /* 光标必须落在列表项的第一个段落里 */
+            /* 光标必须落在列表项的正文段落里，而不是它下面的子块 */
             if ($from.depth - 1 !== item.depth) return null;
-            if ($from.parent.content.size !== 0) return null;
-            const $item = ed.state.doc.resolve(item.pos);
+            const $item = state.doc.resolve(item.pos);
             const list = $item.parent;
-            if (!list || !list.type.name.match(/List$/)) return null;
+            if (!list || !/List$/.test(list.type.name)) return null;
             const listPos = $item.before($item.depth);
             if (listPos < 0) return null;
-            return { ed, item, list, listPos, index: $item.index(), count: list.childCount };
+            let level = 0;
+            for (let d = 1; d <= item.depth; d += 1) {
+                if (/List$/.test($from.node(d).type.name)) level += 1;
+            }
+            return {
+                ed,
+                $from,
+                item,
+                $item,
+                list,
+                listPos,
+                level,
+                index: $item.index(),
+                count: list.childCount,
+                itemType: item.node.type.name,
+                isEmpty: $from.parent.content.size === 0,
+            };
         },
 
         /**
-         * v1.3.5.5（C8）：空列表项末尾回车 → 变成普通段落。
-         * 列表只有这一项时整块换成段落；否则删掉空项，在列表后面补一个段落。
+         * v1.4.1.7（需求）：「删除当前行列表标识，变为普通段落文本」。
+         *
+         * 列表项本身是个容器，不能直接留在原地当段落，所以重建这一整段：
+         *   · 该项之前的同级项 → 原列表（有序列表沿用原 start）
+         *   · 该项            → 普通段落（正文原样搬过去，子块跟在后面）
+         *   · 该项之后的同级项 → 另起一个列表（有序列表从原来的序号接着数）
+         * 这样不管空项在开头、中间还是末尾，视觉位置和缩进都不变；
+         * 子级列表里的项被取消后，段落正好成为上一级项的下级块 —— 就是需求里说的
+         * 「子级普通段落文本」。
          */
-        enterListExit() {
-            const ctx = this.listContext();
-            if (!ctx) return false;
+        unlistCaretItem(ctx) {
             const { ed, item, list, listPos, index, count } = ctx;
-            if (index !== count - 1) return false;
-            const para = ed.schema.nodes.paragraph.createAndFill();
+            const first = item.node.firstChild;
+            let para;
+            try {
+                para = first && first.type.name === 'paragraph'
+                    ? ed.schema.nodes.paragraph.create(first.attrs, first.content, first.marks)
+                    : ed.schema.nodes.paragraph.create();
+            } catch (e) {
+                return false;
+            }
+            const rest = [];
+            item.node.forEach((child, offset, i) => {
+                if (i > 0) rest.push(child);
+            });
+            const beforeItems = [];
+            for (let i = 0; i < index; i += 1) beforeItems.push(list.child(i));
+            const afterItems = [];
+            for (let i = index + 1; i < count; i += 1) afterItems.push(list.child(i));
+            const build = (items, startAt) => {
+                if (!items.length) return null;
+                const attrs = { ...list.attrs };
+                /* 有序列表：拆出去的后续列表接着原序号数，不要从 1 重来 */
+                if (list.type.name === 'orderedList') attrs.start = Number(list.attrs.start || 1) + startAt;
+                return list.type.create(attrs, items);
+            };
+            const beforeList = build(beforeItems, 0);
+            const afterList = build(afterItems, index + 1);
+            const replacement = [];
+            if (beforeList) replacement.push(beforeList);
+            replacement.push(para);
+            rest.forEach((n) => replacement.push(n));
+            if (afterList) replacement.push(afterList);
             const tr = ed.state.tr;
             try {
-                if (count === 1) {
-                    tr.replaceWith(listPos, listPos + list.nodeSize, para);
-                    tr.setSelection(TextSelection.near(tr.doc.resolve(listPos + 1), 1));
+                tr.replaceWith(listPos, listPos + list.nodeSize, replacement);
+            } catch (e) {
+                return false;
+            }
+            const caret = listPos + (beforeList ? beforeList.nodeSize : 0) + 1 + para.content.size;
+            try {
+                tr.setSelection(TextSelection.near(tr.doc.resolve(Math.min(caret, tr.doc.content.size)), 1));
+            } catch (e) {
+                /* 位置算偏了不影响结构，光标交给浏览器兜底 */
+            }
+            ed.view.dispatch(tr.scrollIntoView());
+            ed.view.focus();
+            this.onEditorUpdate();
+            return true;
+        },
+
+        /**
+         * v1.4.1.7（需求）：「列表项正文段落」上的回车。
+         *
+         *   · 非空项 → 不接管，交给原生 splitListItem 新建「同级同类列表项」；
+         *   · 子级空项 → 每按一次减少一级缩进（liftListItem），到一级再回车才变段落；
+         *   · 一级空项 → 删掉列表标识，变普通段落。
+         */
+        enterCaretList() {
+            const ctx = this.listCaretContext();
+            if (!ctx) return false;
+            if (!ctx.isEmpty) {
+                /*
+                 * 非空项：在下行新建一个同级同类列表项。
+                 * 显式调用而不是「返回 false 交给原生」—— 编辑器设置里开了
+                 * 「回车插入实体换行」时，原生那条路会被硬换行截走，
+                 * 结果是列表里敲出一个 `<br>`，和需求正好相反。
+                 */
+                const ok = ctx.ed.chain().focus().splitListItem(ctx.itemType).run();
+                if (ok) this.onEditorUpdate();
+                return ok;
+            }
+            if (ctx.level > 1) {
+                const lifted = ctx.ed.chain().focus().liftListItem(ctx.itemType).run();
+                if (lifted) {
+                    this.onEditorUpdate();
+                    return true;
+                }
+                /* 抬不动（结构太特殊）就退一步：直接变同级段落，别让回车没反应 */
+            }
+            return this.unlistCaretItem(ctx);
+        },
+
+        /**
+         * v1.4.1.7（需求）：「列表项正文段落」上的退格。
+         *
+         * 非空项先让原生往前删字符；删成空项后再按退格，才删列表标识变普通段落。
+         */
+        backspaceCaretList() {
+            const ctx = this.listCaretContext();
+            if (!ctx || !ctx.isEmpty) return false;
+            return this.unlistCaretItem(ctx);
+        },
+
+        /**
+         * v1.4.1.7（需求）：光标所在「列表项下级段落」的上下文。
+         *
+         * 下级段落 = 列表项里除正文（第一个段落）之外的文本块，
+         * 也就是「列表项块的下级段落」。
+         */
+        childParagraphContext() {
+            const ed = this.editor;
+            if (!ed || this.mode !== 'wysiwyg') return null;
+            const { state } = ed;
+            const { $from, empty } = state.selection;
+            if (!empty || !$from.parent.isTextblock) return null;
+            if ($from.parent.type.name !== 'paragraph') return null;
+            const itemDepth = $from.depth - 1;
+            if (itemDepth < 1) return null;
+            const itemNode = $from.node(itemDepth);
+            if (!itemNode || (itemNode.type.name !== 'listItem' && itemNode.type.name !== 'taskItem')) return null;
+            /* 第一个段落是列表项正文，不算「下级段落」 */
+            if ($from.index(itemDepth) === 0) return null;
+            const itemPos = $from.before(itemDepth);
+            const $item = state.doc.resolve(itemPos);
+            const list = $item.parent;
+            if (!list || !/List$/.test(list.type.name)) return null;
+            const listPos = $item.before($item.depth);
+            if (listPos < 0) return null;
+            return {
+                ed,
+                $from,
+                itemNode,
+                itemPos,
+                itemDepth,
+                list,
+                listPos,
+                itemType: itemNode.type.name,
+                index: $item.index(),
+                count: list.childCount,
+                first: itemNode.firstChild,
+                /* 这个下级段落在列表项里的序号（0 是列表项正文，不会走到这里） */
+                childIndex: $from.index(itemDepth),
+                isEmpty: $from.parent.content.size === 0,
+            };
+        },
+
+        /**
+         * v1.4.1.7（需求）：下级段落上的回车。
+         *
+         *   · 空段落 → 变成「同级同类列表项」（回到列表里继续写）；
+         *   · 非空段落 → 在下面新建一个同级段落文本行（普通拆段）。
+         * 非空段落必须我们自己拆：ListKeymap 把 Enter 绑成了 splitListItem，
+         * 原生会把整个列表项从这一段劈开，多出一个列表项，正好和需求相反。
+         */
+        enterChildParagraph() {
+            const ctx = this.childParagraphContext();
+            if (!ctx) return false;
+            const { ed, $from, itemDepth, itemType, itemPos, itemNode, childIndex } = ctx;
+            if (!ctx.isEmpty) {
+                const ok = ed.chain().focus().splitBlock().run();
+                if (ok) this.onEditorUpdate();
+                return ok;
+            }
+            /*
+             * 「同级同类列表项」里的「同级」看的是这一行的缩进层级：
+             * 下级段落前面紧挨着的若是一个子列表（最常见的来源：把子级空项退格成段落），
+             * 新项就该接在那个子列表末尾，而不是跳到上一级的列表里 ——
+             * 否则光标明明缩进在第二层，回车却冒出一个一级项。
+             */
+            let prevList = null;
+            let prevListEnd = 0;
+            if (childIndex > 0) {
+                const prev = itemNode.child(childIndex - 1);
+                if (prev && /List$/.test(prev.type.name)) {
+                    prevList = prev;
+                    prevListEnd = itemPos + 1;
+                    for (let i = 0; i < childIndex; i += 1) prevListEnd += itemNode.child(i).nodeSize;
+                }
+            }
+            const newType = prevList ? (prevList.type.name === 'taskList' ? 'taskItem' : 'listItem') : itemType;
+            let newItem;
+            try {
+                newItem = ed.schema.nodes[newType].createAndFill(newType === 'taskItem' ? { checked: false } : undefined);
+            } catch (e) {
+                return false;
+            }
+            const paraStart = $from.before();
+            const paraEnd = $from.after();
+            const itemEnd = itemPos + itemNode.nodeSize;
+            const tr = ed.state.tr;
+            try {
+                tr.delete(paraStart, paraEnd);
+                if (prevList) {
+                    /* 列表内容末尾 = 列表节点末尾 -1（闭合标记之前），插这里才是「追加到列表」 */
+                    const at = tr.mapping.map(prevListEnd - 1);
+                    tr.insert(at, newItem);
+                    tr.setSelection(TextSelection.near(tr.doc.resolve(Math.min(at + 2, tr.doc.content.size)), 1));
                 } else {
-                    tr.delete(item.pos, item.pos + item.node.nodeSize);
-                    const after = tr.mapping.map(listPos + list.nodeSize);
-                    tr.insert(after, para);
-                    tr.setSelection(TextSelection.near(tr.doc.resolve(after + 1), 1));
+                    const at = tr.mapping.map(itemEnd);
+                    tr.insert(at, newItem);
+                    /* 新项里第一个段落的文字位置：项起点 +1 进段落 +1 进正文 */
+                    tr.setSelection(TextSelection.near(tr.doc.resolve(Math.min(at + 2, tr.doc.content.size)), 1));
                 }
             } catch (e) {
                 return false;
@@ -10221,40 +10496,27 @@ export default {
         },
 
         /**
-         * v1.3.5.5（C8）：空列表项末尾按退格 → 删掉列表标识，缩进成上一项的下级块。
+         * v1.4.1.7（需求）：下级段落上的退格。
          *
-         * 直接重建整个列表节点：前缀项原样搬、上一项末尾追加一个空段落、当前空项丢掉。
-         * 这样 listItem（content 为 `paragraph block*`）里就有了「第一段 + 下级块」的结构，
-         * 后续可以在下级块里继续输入 `- ` / `1. ` / `[] ` 造出任意层级的列表。
+         * 非空段落先让原生往前删字符；段落已空再退格 → 删掉这段，
+         * 光标回到上一级（列表项正文）末尾。
          */
-        nestListIntoPrev() {
-            const ctx = this.listContext();
-            if (!ctx) return false;
-            const { ed, item, list, listPos, index, count } = ctx;
-            if (index !== count - 1 || index === 0) return false;
-            const prev = list.child(index - 1);
-            const kids = [];
-            prev.forEach((k) => kids.push(k));
-            kids.push(ed.schema.nodes.paragraph.createAndFill());
-            const prevNew = prev.type.create(prev.attrs, kids, prev.marks);
-            const nextItems = [];
-            for (let i = 0; i < index - 1; i += 1) nextItems.push(list.child(i));
-            nextItems.push(prevNew);
-            for (let i = index + 1; i < count; i += 1) nextItems.push(list.child(i));
-            let nextList;
+        backspaceChildParagraph() {
+            const ctx = this.childParagraphContext();
+            if (!ctx || !ctx.isEmpty) return false;
+            const { ed, $from, itemDepth, first } = ctx;
+            const paraStart = $from.before();
+            const paraEnd = $from.after();
+            /* 列表项内容起点就是第一个段落起点，它的文字末尾 = 起点 +1 + 字数 */
+            const firstStart = $from.before(itemDepth) + 1;
+            const end = firstStart + 1 + (first ? first.content.size : 0);
+            const tr = ed.state.tr;
             try {
-                nextList = list.type.create(list.attrs, nextItems, list.marks);
+                tr.delete(paraStart, paraEnd);
+                tr.setSelection(TextSelection.near(tr.doc.resolve(Math.min(end, tr.doc.content.size)), -1));
             } catch (e) {
                 return false;
             }
-            /* 新段落的光标位置：跳过前 index-1 项 + 进上一项 + 原有子块 */
-            let caret = listPos + 1;
-            for (let i = 0; i < index - 1; i += 1) caret += list.child(i).nodeSize;
-            caret += 1;
-            prev.forEach((k) => { caret += k.nodeSize; });
-            const tr = ed.state.tr.replaceWith(listPos, listPos + list.nodeSize, nextList);
-            const target = Math.min(caret + 1, tr.doc.content.size);
-            tr.setSelection(TextSelection.near(tr.doc.resolve(target), 1));
             ed.view.dispatch(tr.scrollIntoView());
             ed.view.focus();
             this.onEditorUpdate();
@@ -11044,8 +11306,8 @@ export default {
              * 保证浮层不会闪）。真正的拖选 / 双击选中不在此列：那已经超出这个时间窗。
              */
             if (
-                picked.length === 1 &&
-                IME_PUNCT_RE.test(picked) &&
+                picked.length <= 2 &&
+                Array.from(picked).every((ch) => IME_PUNCT_CHARS.includes(ch)) &&
                 this._imeCommitAt &&
                 (typeof performance !== 'undefined' ? performance.now() : Date.now()) - this._imeCommitAt < 600
             ) {

@@ -2,6 +2,7 @@ import { faTrash } from '@fortawesome/free-solid-svg-icons/faTrash';
 import { faTrashRestore } from '@fortawesome/free-solid-svg-icons/faTrashRestore';
 import { faFileLines } from '@fortawesome/free-solid-svg-icons/faFileLines';
 import { faPenToSquare } from '@fortawesome/free-solid-svg-icons/faPenToSquare';
+import { faArrowUpRightFromSquare } from '@fortawesome/free-solid-svg-icons/faArrowUpRightFromSquare';
 import { faPaperclip } from '@fortawesome/free-solid-svg-icons/faPaperclip';
 import { faLock } from '@fortawesome/free-solid-svg-icons/faLock';
 import { faAngleDown } from '@fortawesome/free-solid-svg-icons/faAngleDown';
@@ -230,6 +231,7 @@ export default [
     faTrashRestore,
     faFileLines,
     faPenToSquare,
+    faArrowUpRightFromSquare,
     faPaperclip,
     faLock,
     faAngleDown,

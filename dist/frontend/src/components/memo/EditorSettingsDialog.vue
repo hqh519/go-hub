@@ -165,7 +165,7 @@
 <script>
 import { ElMessage } from 'element-plus';
 import axios from '@/utils/axios';
-import { DEFAULT_TOOLBAR_LINES, TOOLBAR_TOKENS, DEFAULT_CUSTOM_CSS, DEFAULT_STICKY } from '@/utils/memoEditorConfig';
+import { DEFAULT_TOOLBAR_LINES, DEFAULT_INPUT_TOOLS, TOOLBAR_TOKENS, DEFAULT_CUSTOM_CSS, DEFAULT_STICKY } from '@/utils/memoEditorConfig';
 
 /** 与后端 DEFAULT_EDITOR_STYLES 对齐（只用于兜底，正常都以接口返回为准） */
 const FALLBACK_STYLES = {
@@ -315,6 +315,13 @@ export default {
         },
         fillDraft(ed) {
             const styles = { ...FALLBACK_STYLES, ...(ed.styles || {}) };
+            /*
+             * v1.4.1.7（需求：清空光标工具栏配置 = 关闭光标工具菜单栏）
+             * 只有「字段根本不是数组」才当成没配置过、回落出厂工具；
+             * 显式空数组是用户主动清空的，必须原样显示成空输入框，
+             * 否则一保存又被填回默认，永远关不掉。
+             */
+            const inputLines = Array.isArray(ed.inputLines) ? ed.inputLines : [DEFAULT_INPUT_TOOLS];
             this.draft = {
                 toolbar: (Array.isArray(ed.toolbarLines) && ed.toolbarLines.length
                     ? ed.toolbarLines
@@ -322,7 +329,7 @@ export default {
                 ).join('\n'),
                 blockIds: !!ed.blockIds,
                 theme: ['auto', 'light', 'dark'].includes(ed.theme) ? ed.theme : 'auto',
-                inputTools: (ed.inputLines || []).join('\n'),
+                inputTools: inputLines.join('\n'),
                 slashTools: (ed.slashLines || []).join('\n'),
                 rightClickTools: (ed.rightClickLines || []).join('\n'),
                 selectionTools: (ed.selectionLines || []).join('\n'),

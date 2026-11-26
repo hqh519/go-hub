@@ -122,7 +122,7 @@
                 点节点 = 打开这篇笔记，同时可以在它下面继续挂子笔记。
             -->
             <aside
-                v-show="!isMobile || treeDrawer || (!editingId && !previewNode && activeFolder !== '__trash')"
+                v-show="!isMobile || treeDrawer || (!editingId && !selectedId && !previewNode && activeFolder !== '__trash' && !bootingNote)"
                 class="memo-col memo-col-tree"
                 :class="{ 'is-drawer': isMobile && treeDrawer }"
                 :style="isMobile ? null : { flexBasis: `${treeWidth}px`, maxWidth: `${treeWidth}px` }"
@@ -152,12 +152,12 @@
                     @pointerdown.prevent="startTreeResize"
                 ></span>
             </aside>
-            <!-- v1.4.1.1（需求）：移动端节点树从左侧边缘滑出（宽 94%、高 100%） -->
+            <!-- v1.4.1.1（需求）：移动端节点树从左侧边缘滑出（v1.4.1.7 起宽 92%、高 100%） -->
             <div v-if="isMobile && treeDrawer" class="memo-tree-mask" @click="closeTreeDrawer"></div>
 
             <!-- 右：回收站 / 编辑器（两栏，v1.3.9 去掉中间列表栏） -->
             <main
-                v-show="!isMobile || editingId || !!previewNode || activeFolder === '__trash'"
+                v-show="!isMobile || editingId || selectedId || bootingNote || !!previewNode || activeFolder === '__trash'"
                 class="memo-col memo-col-editor"
             >
                 <!--
@@ -220,6 +220,14 @@
                         @tree-refresh="refreshTree"
                         @open-note="openNote"
                     />
+                    <!--
+                        v1.4.1.7（需求）：移动端刷新编辑页时，先等深链的记事加载完再决定显示什么。
+                        以前这一小段时间里 currentNote 还是空的，页面会先闪一下目录树
+                        （移动端「没选中就显示树」），加载完才切到编辑器。
+                    -->
+                    <div v-else-if="bootingNote" class="memo-blank">
+                        <div v-loading="true" class="memo-boot-loading"></div>
+                    </div>
                     <div v-else class="memo-blank">
                         <font-awesome-icon icon="file-lines" class="memo-blank-icon" />
                         <p class="memo-blank-title">{{ $t('memo.pickOrCreate') }}</p>
@@ -454,6 +462,12 @@ export default {
             selectedId: '',
             currentNote: null,
             /**
+             * v1.4.1.7（需求）：移动端刷新编辑页时不要先闪一下目录树。
+             * 深链带 id 进来时先记下它，等记事真正加载完再放开目录树的显隐判断；
+             * 见 created() / openNote()。
+             */
+            bootNoteId: '',
+            /**
              * v1.3.9.3（需求：节点「查看节点」）：非空 = 右栏以列表形式展示该节点的全部子级文档。
              * { id, title }；点列表里的文档会打开编辑器（并清空它）。
              */
@@ -546,6 +560,13 @@ export default {
             return this.currentNote?.id || '';
         },
         /**
+         * v1.4.1.7（需求）：深链记事还没加载完 —— 这段时间移动端既不显示目录树，
+         * 也不显示「选择或创建」的空态，只放一个加载占位。
+         */
+        bootingNote() {
+            return !!this.bootNoteId && !this.currentNote;
+        },
+        /**
          * v1.3.1.2（需求）：配色模式选白天 / 黑夜时，笔记管理页的目录栏、列表栏、顶部栏
          * 也要一起跟着变 —— 只改编辑器会出现「正文是黑的、两边是白的」的割裂感。
          *
@@ -582,6 +603,14 @@ export default {
          * v1.3.9：不再在这里清空编辑器 —— 选节点与打开笔记是同一个动作（onPickNode），
          * watch 的异步执行会在 openNote 的 await 之后把刚设进去的 currentNote 清掉。
          */
+    },
+    created() {
+        /*
+         * v1.4.1.7（需求）：移动端刷新编辑页时不要先显示一下目录树。
+         * 这里（首帧渲染之前）就把深链 id 记下来，模板据此先按住目录树，
+         * 等 openNote 真正把 currentNote 填好（或失败）再放开。
+         */
+        this.bootNoteId = String(this.$route?.query?.id || '');
     },
     async mounted() {
         this.restoreTreeWidth();
@@ -748,6 +777,9 @@ export default {
                 }
             } catch (e) {
                 ElMessage.error(memoError(e).message || this.$t('memo.loadFail'));
+            } finally {
+                /* v1.4.1.7：深链首开结束（成功或失败）后放开目录树显隐 */
+                this.bootNoteId = '';
             }
         },
         async reloadNote(id) {
@@ -795,7 +827,7 @@ export default {
             if (ed && typeof ed.saveNow === 'function') ed.saveNow();
         },
         /** v1.3.9：移动端从编辑器回到记事树 */
-        /* v1.4.1.1（需求）：移动端节点树抽屉 —— 从左侧边缘滑出，宽 94% */
+        /* v1.4.1.1（需求）：移动端节点树抽屉 —— 从左侧边缘滑出；v1.4.1.7 宽 92% */
         openTreeDrawer() {
             this.treeDrawer = true;
         },
@@ -1060,6 +1092,12 @@ export default {
             const p = typeof payload === 'string' ? { id: payload, docType: '' } : (payload || {});
             const parentId = String(p.id || '');
             if (!parentId) return;
+            /*
+             * v1.4.1.7（需求：新建子级后要切到新建的编辑页）
+             * 移动端节点树是盖在编辑器上的抽屉：建完不收起，用户看到的还是树，
+             * 会以为「没有跳过去」。这里先收起抽屉，再把新记事打开。
+             */
+            this.treeDrawer = false;
             this.createParentId = parentId;
             this.createDlgVisible = false;
             try {
@@ -1075,6 +1113,8 @@ export default {
          */
         async onMemoCreated(r) {
             if (!r?.id) return;
+            /* v1.4.1.7：新建完成后一定落在新记事的编辑页（移动端同时收起抽屉） */
+            this.treeDrawer = false;
             await this.$refs.tree?.reload?.();
             this.$refs.tree?.revealNode?.(r.id);
             await this.openNote(r.id);
@@ -1130,7 +1170,14 @@ export default {
                     toolbarLines: lines,
                     blockIds: editor.blockIds === true,
                     theme: editor.theme === 'light' || editor.theme === 'dark' ? editor.theme : 'auto',
-                    inputLines: Array.isArray(editor.inputLines) && editor.inputLines.length
+                    /*
+                     * v1.4.1.7（需求：清空光标工具栏配置后不自动填充工具）
+                     * 后端区分「从没配置过」与「显式清空」：前者回来就是默认那一行，
+                     * 后者回来是空数组。旧代码只判 length，把空数组也当成「没配置」，
+                     * 于是清空保存、刷新之后又冒出一整排工具 —— 用户永远关不掉光标栏。
+                     * 现在只认「不是数组」这一种情况才回落默认值。
+                     */
+                    inputLines: Array.isArray(editor.inputLines)
                         ? editor.inputLines.map((x) => String(x || ''))
                         : [DEFAULT_INPUT_TOOLS],
                     slashLines: Array.isArray(editor.slashLines) ? editor.slashLines.map((x) => String(x || '')) : [],
@@ -1579,6 +1626,11 @@ export default {
     font-size: 30px;
     opacity: 0.4;
 }
+/* v1.4.1.7：深链首开时的加载占位（与空态同尺寸，切过去不会跳动） */
+.memo-boot-loading {
+    width: 100%;
+    height: 120px;
+}
 .memo-blank-title {
     margin: 0;
     font-size: 13px;
@@ -1649,8 +1701,9 @@ export default {
     border-left: none;
 }
 /*
- * v1.4.1.1（需求）：移动端「打开节点树」—— 从左侧边缘滑出，
- * 宽 94%、高 100%（参考 v1.3.8 的目录抽屉），点遮罩或选中节点即收起。
+ * v1.4.1.1（需求）：移动端「打开节点树」—— 从左侧边缘滑出，高 100%，
+ * 点遮罩或选中节点即收起。
+ * v1.4.1.7（需求）：宽度 94% → 92%。
  */
 .memo-page.is-mobile .memo-col-tree.is-drawer {
     position: fixed;
@@ -1658,8 +1711,8 @@ export default {
     top: 0;
     bottom: 0;
     z-index: 2300;
-    width: 94%;
-    max-width: 94%;
+    width: 92%;
+    max-width: 92%;
     height: 100%;
     background: var(--el-bg-color);
     box-shadow: 0 0 26px rgba(0, 0, 0, 0.38);

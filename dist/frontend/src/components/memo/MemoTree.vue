@@ -92,7 +92,15 @@
                 @node-collapse="onCollapse"
             >
                 <template #default="{ node, data }">
-                    <div class="mt-node" :class="{ 'is-current': data.id === active, 'is-system': data.isSystem }">
+                    <div
+                        class="mt-node"
+                        :class="{ 'is-current': data.id === active, 'is-system': data.isSystem }"
+                        @contextmenu.prevent.stop="openCtxMenu($event, data)"
+                        @touchstart.passive="onNodeTouchStart($event, data)"
+                        @touchend="onNodeTouchEnd"
+                        @touchmove="onNodeTouchEnd"
+                        @touchcancel="onNodeTouchEnd"
+                    >
                         <span class="mt-node-main" @click.stop="onNodeClick(data)">
                             <font-awesome-icon :icon="iconOf(data)" class="mt-node-icon" />
                             <span class="mt-name" :title="data.title">{{ data.title || $t('memo.untitled') }}</span>
@@ -247,6 +255,42 @@
                 </el-button>
             </template>
         </el-dialog>
+
+        <!--
+            v1.4.1.7（需求）：节点右键 / 长按菜单。
+            桌面端右键、移动端长按同一个节点都会弹这里；遮罩点一下即收。
+        -->
+        <teleport to="body">
+            <div v-if="ctxMenu.open" class="mt-ctx-mask" @click="closeCtxMenu" @contextmenu.prevent="closeCtxMenu"></div>
+            <div
+                v-if="ctxMenu.open"
+                class="mt-ctx"
+                :style="{ left: `${ctxMenu.x}px`, top: `${ctxMenu.y}px` }"
+                @contextmenu.prevent
+            >
+                <div class="mt-ctx-title">{{ ctxMenu.title || $t('memo.untitled') }}</div>
+                <button type="button" class="mt-ctx-item" @click="ctxAction('open')">
+                    <font-awesome-icon icon="pen-to-square" />
+                    <span>{{ $t('memo.editNode') }}</span>
+                </button>
+                <button type="button" class="mt-ctx-item" @click="ctxAction('newtab')">
+                    <font-awesome-icon icon="arrow-up-right-from-square" />
+                    <span>{{ $t('memo.openInNewTab') }}</span>
+                </button>
+                <button type="button" class="mt-ctx-item" @click="ctxAction('child')">
+                    <font-awesome-icon icon="plus" />
+                    <span>{{ $t('memo.newChildNote') }}</span>
+                </button>
+                <button type="button" class="mt-ctx-item" :disabled="ctxMenu.isSystem" @click="ctxAction('rename')">
+                    <font-awesome-icon icon="i-cursor" />
+                    <span>{{ $t('memo.rename') }}</span>
+                </button>
+                <button type="button" class="mt-ctx-item is-danger" :disabled="ctxMenu.isSystem" @click="ctxAction('delete')">
+                    <font-awesome-icon icon="trash" />
+                    <span>{{ $t('memo.deleteNode') }}</span>
+                </button>
+            </div>
+        </teleport>
     </div>
 </template>
 
@@ -291,6 +335,8 @@ export default {
             /** v1.4.1.1（需求）：聚焦节点 —— 非空时树只显示该节点及其子级 */
             focusId: '',
             focusTitle: '',
+            /** v1.4.1.7（需求）：节点右键 / 长按菜单 */
+            ctxMenu: { open: false, x: 0, y: 0, id: '', title: '', isSystem: false },
             /** 桌面端「更多菜单」鼠标移上去就展开（移动端保持点击） */
             isDesktop: true,
             moveVisible: false,
@@ -360,6 +406,9 @@ export default {
     },
     watch: {
         instanceId() {
+            /* v1.4.1.7：换实例后展开状态要从该实例自己那份记忆里重新读 */
+            this.treeInited = false;
+            this.openKeys = [];
             this.reload();
         },
     },
@@ -370,6 +419,7 @@ export default {
     },
     beforeUnmount() {
         window.removeEventListener('resize', this.syncDesktop);
+        this.clearLongPress();
     },
     methods: {
         /** 子节点 id 列表（按扁平 nodes 算） */
@@ -440,6 +490,35 @@ export default {
             this.openKeys = [...new Set(keys)];
             this.defaultExpanded = this.openKeys.slice();
             this.treeKey += 1;
+            this.saveOpenKeys();
+        },
+        /* ---------------- v1.4.1.7（需求）：展开状态记忆 ---------------- */
+        /**
+         * 展开 / 收起状态存 localStorage，按实例隔离。
+         * 之前只存在组件内存里，刷新页面后回到「只展开五个一级节点」的初始状态，
+         * 深层目录每次都要重新点开。
+         */
+        openKeysStoreKey() {
+            return `gohub_memo_open_nodes:${this.instanceId || 'default'}`;
+        },
+        readOpenKeys() {
+            try {
+                const raw = localStorage.getItem(this.openKeysStoreKey());
+                if (raw === null) return null;
+                const arr = JSON.parse(raw);
+                if (!Array.isArray(arr)) return null;
+                const exists = new Set(this.nodes.map((n) => String(n.id)));
+                return arr.map((x) => String(x)).filter((id) => exists.has(id));
+            } catch (e) {
+                return null;
+            }
+        },
+        saveOpenKeys() {
+            try {
+                localStorage.setItem(this.openKeysStoreKey(), JSON.stringify(this.openKeys));
+            } catch (e) {
+                /* 隐私模式 / 配额满：记不住就记不住，不影响功能 */
+            }
         },
         async reload() {
             try {
@@ -452,7 +531,10 @@ export default {
                 }
                 if (!this.treeInited) {
                     this.treeInited = true;
-                    this.openKeys = this.roots.map((x) => x.id).filter(Boolean);
+                    /* v1.4.1.7（需求）：优先用上次记住的展开状态，没有记忆才默认展开五个一级节点 */
+                    const saved = this.readOpenKeys();
+                    this.openKeys = saved !== null ? saved : this.roots.map((x) => x.id).filter(Boolean);
+                    this.saveOpenKeys();
                 }
                 this.defaultExpanded = this.openKeys.slice();
                 this.treeKey += 1;
@@ -462,10 +544,24 @@ export default {
             }
         },
         onExpand(data) {
-            if (data?.id && !this.openKeys.includes(data.id)) this.openKeys.push(data.id);
+            if (data?.id && !this.openKeys.includes(data.id)) {
+                this.openKeys.push(data.id);
+                this.saveOpenKeys();
+            }
         },
         onCollapse(data) {
-            this.openKeys = this.openKeys.filter((id) => id !== data?.id);
+            if (!data?.id) return;
+            /*
+             * v1.4.1.7：重建树（treeKey+1）/ 搜索过滤时，el-tree 会对旧节点补发一次
+             * node-collapse，数据对象已经不是当前树上的那个了。若不拦掉，
+             * 每次刷新都会把记住的展开集合清空成 []。
+             * 只认「当前树上同一个节点对象」发出的事件。
+             */
+            const store = this.$refs.tree && this.$refs.tree.store;
+            const nm = store && store.nodesMap ? store.nodesMap[data.id] : null;
+            if (!nm || nm.data !== data) return;
+            this.openKeys = this.openKeys.filter((id) => id !== data.id);
+            this.saveOpenKeys();
         },
         /**
          * 直接改 el-tree 内部节点的 expanded（带 collapse-transition 过渡），
@@ -494,6 +590,7 @@ export default {
                 if (!this.setSubtreeExpanded(all, true)) this.applyExpandedKeys(all);
                 this.openKeys = [...all];
             }
+            this.saveOpenKeys();
         },
         /** 一键收起 / 展开当前目录下的全部子级（v1.3.9.1：改为过渡动画，不再重建树） */
         toggleSubtree(data, node) {
@@ -507,6 +604,7 @@ export default {
             }
             if (isOpen) this.openKeys = this.openKeys.filter((id) => !ids.includes(id));
             else this.openKeys = [...new Set([...this.openKeys, ...ids])];
+            this.saveOpenKeys();
         },
         /** 新建 / 跳转后把目标节点的祖先链展开，否则它藏在收起的层级里看不见 */
         revealNode(id) {
@@ -547,6 +645,12 @@ export default {
          * 点有子级的目录只展开 / 收起一级，不再跳去打开这篇记事。
          */
         onNodeClick(data) {
+            /* v1.4.1.7：长按弹出的菜单吃掉随后那一次 click，避免又跳去打开记事 */
+            if (this._lpFired) {
+                this._lpFired = false;
+                this.clearLongPress();
+                return;
+            }
             if (this.settings.clickFolderExpand && this.hasChildren(data)) {
                 const store = this.$refs.tree && this.$refs.tree.store;
                 const nm = store && store.nodesMap ? store.nodesMap[data.id] : null;
@@ -557,10 +661,86 @@ export default {
                     } else {
                         this.openKeys = this.openKeys.filter((id) => id !== data.id);
                     }
+                    this.saveOpenKeys();
                     return;
                 }
             }
             this.$emit('select', data.id);
+        },
+
+        /* ---------------- v1.4.1.7（需求）：节点右键 / 长按菜单 ---------------- */
+
+        /** 桌面端右键：在鼠标位置弹菜单 */
+        openCtxMenu(event, data) {
+            if (!data?.id) return false;
+            this.showCtxAt(event?.clientX || 0, event?.clientY || 0, data);
+            return false;
+        },
+        /** 把菜单摆在鼠标 / 手指位置，并夹进视口，贴边不会溢出 */
+        showCtxAt(x, y, data) {
+            const w = 176;
+            const h = 250;
+            const left = Math.max(6, Math.min(Number(x) || 0, window.innerWidth - w - 6));
+            const top = Math.max(6, Math.min(Number(y) || 0, window.innerHeight - h - 6));
+            this.ctxMenu = {
+                open: true,
+                x: left,
+                y: top,
+                id: String(data.id),
+                title: String(data.title || ''),
+                isSystem: !!data.isSystem,
+            };
+        },
+        closeCtxMenu() {
+            if (this.ctxMenu.open) this.ctxMenu = { ...this.ctxMenu, open: false };
+        },
+        /** 移动端长按（500ms）弹菜单；手指一动就取消，不影响滚动 / 拖拽 */
+        onNodeTouchStart(event, data) {
+            this.clearLongPress();
+            const t = event?.touches && event.touches[0];
+            if (!t || !data?.id) return;
+            const x = t.clientX;
+            const y = t.clientY;
+            this._lpFired = false;
+            this._lpTimer = setTimeout(() => {
+                this._lpTimer = null;
+                this._lpFired = true;
+                this.showCtxAt(x, y, data);
+            }, 500);
+        },
+        onNodeTouchEnd() {
+            this.clearLongPress();
+        },
+        clearLongPress() {
+            if (this._lpTimer) {
+                clearTimeout(this._lpTimer);
+                this._lpTimer = null;
+            }
+        },
+        ctxAction(action) {
+            const { id, title } = this.ctxMenu;
+            const data = this.nodes.find((n) => String(n.id) === String(id)) || { id, title };
+            this.closeCtxMenu();
+            if (!id) return;
+            if (action === 'open') return this.$emit('select', id);
+            if (action === 'newtab') return this.openInNewTab(id);
+            if (action === 'child') return this.$emit('create-child', { id, docType: data?.docType || '' });
+            if (action === 'rename') return this.doRename(data);
+            if (action === 'delete') return this.doDelete(data);
+        },
+        /** 新标签页打开：路由按 base 解析，部署在子路径下也能用 */
+        openInNewTab(id) {
+            const href = this.$router.resolve({ path: '/memo', query: { id: String(id) } }).href;
+            const win = window.open(href, '_blank');
+            if (win) {
+                try {
+                    win.opener = null;
+                } catch (e) {
+                    /* 跨域 / 已被浏览器接管：忽略 */
+                }
+            } else {
+                ElMessage.warning(this.$t('memo.newTabBlocked'));
+            }
         },
         /** v1.4.1.1（需求）：聚焦节点 —— 只留该目录及其子级，作为唯一的一级目录 */
         focusNode(data) {
@@ -1057,5 +1237,68 @@ export default {
 }
 .mt-move-select {
     width: 100%;
+}
+
+/* ============ v1.4.1.7：节点右键 / 长按菜单 ============ */
+.mt-ctx-mask {
+    position: fixed;
+    inset: 0;
+    z-index: 2600;
+    background: transparent;
+}
+.mt-ctx {
+    position: fixed;
+    z-index: 2601;
+    min-width: 168px;
+    padding: 4px;
+    border: 1px solid var(--el-border-color-light);
+    border-radius: 8px;
+    background: var(--el-bg-color-overlay);
+    box-shadow: 0 8px 26px rgba(0, 0, 0, 0.18);
+    text-align: left;
+}
+.mt-ctx-title {
+    padding: 6px 10px 8px;
+    margin-bottom: 2px;
+    border-bottom: 1px solid var(--el-border-color-lighter);
+    color: var(--el-text-color-secondary);
+    font-size: 11.5px;
+    line-height: 1.3;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.mt-ctx-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 7px 10px;
+    border: none;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--el-text-color-regular);
+    font-size: 12.5px;
+    text-align: left;
+    cursor: pointer;
+}
+.mt-ctx-item:hover:not(:disabled) {
+    background: var(--el-fill-color-light);
+    color: var(--el-color-primary);
+}
+.mt-ctx-item:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+.mt-ctx-item.is-danger {
+    color: var(--el-color-danger);
+}
+.mt-ctx-item.is-danger:hover:not(:disabled) {
+    background: var(--el-color-danger-light-9);
+    color: var(--el-color-danger);
+}
+.mt-ctx-item > svg {
+    width: 12px;
+    font-size: 12px;
 }
 </style>

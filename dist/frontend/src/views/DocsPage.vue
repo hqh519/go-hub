@@ -1118,6 +1118,27 @@ const ZH = {
       ]
     },
     {
+      id: 'whatsnew-1417',
+      title: '八十七、v1.4.1.7 更新要点',
+      intro: '这一版把「列表里怎么回车、怎么退格」定成了明确的规则，并修掉了中文标点上屏时那一闪而过的选中菜单；记事管理的节点树补上右键 / 长按菜单与展开状态记忆，手机上刷新编辑页不再先闪一下目录树；登记表单的「标记」「位置」两行各归其位。',
+      items: [
+        { t: '一级空列表项：回车变段落', d: '光标停在只有一个列表标识、没有内容的一级列表项上按回车，这一行会去掉列表标识变成普通段落，不会再冒出一个新的空列表项，也不会卡在列表里出不去。' },
+        { t: '子级空列表项：回车逐级减少缩进', d: '二级及更深的空列表项，每按一次回车减少一级缩进；减到一级之后再按回车才变成普通段落。想连退两级就连按两次回车，层级一眼可见。' },
+        { t: '非空列表项：回车新建同级项', d: '在任意子级非空列表项末尾按回车，下一行生成同级同类的列表项（任务列表仍是任务列表、有序列表接着编号）。即使编辑器设置里开了「回车插入实体换行」，列表里的回车也仍然按这套结构规则走。' },
+        { t: '空列表项退格：删标识变段落', d: '空列表项按退格，去掉列表标识变成段落；子级的空项变成「上一级项下面的段落」，缩进保持不变。非空项按退格先正常删字，删空之后再按一次才去掉标识。' },
+        { t: '列表项下级段落：回车与退格', d: '列表项下面的空段落按回车，会在同一层级新建一个同级同类的列表项，接着往下写；按退格则删掉这段空行，光标回到上一级正文末尾。下级段落非空时，回车新建同级段落，删空后再退格同样删段落、回上一级末尾。' },
+        { t: '有序列表序号不打断', d: '把中间某一项取消列表标识后，它后面的有序列表会从原来的序号接着数（例如 1、2、3 里取消第 2 项，后面仍是 3），不会从 1 重新开始。' },
+        { t: '中文标点上屏不再闪菜单', d: '用中文输入法打「，」「。」这类标点时，不会再一瞬间闪出选中文本的工具条，也不会把刚打的标点变成选中状态。真正手动选中文字时，工具条照常出现。' },
+        { t: '光标工具栏可以真正关掉', d: '编辑器设置里的「光标工具栏配置」清空并保存后，光标停在空行时不再自动填回默认工具、也不再浮出那条工具条；想恢复就把工具名重新填进去。' },
+        { t: '节点树右键 / 长按菜单', d: '在记事管理的节点上点右键（手机长按），会弹出菜单：编辑节点、在新标签页打开、新建子级、重命名、删除节点。新标签页打开会直接进到那篇记事的编辑页，方便对照着写。' },
+        { t: '节点树记住展开状态', d: '目录展开 / 收起的状态记在浏览器里（按实例分开），刷新页面、切走再回来都保持原样；「一键收起 / 展开全部」的结果同样会被记住。' },
+        { t: '新建子级后直接进编辑页', d: '在节点树里新建子级，创建完成后自动切到新记事的编辑页；手机上会同时收起目录抽屉，不会建完了还停在树上。' },
+        { t: '手机刷新编辑页不闪目录树', d: '手机在编辑页刷新时，先按地址里的记事直接加载，中间不再闪过一下目录树页面；加载期间显示的是一条加载占位。' },
+        { t: '手机目录抽屉宽度 92%', d: '手机端节点树抽屉的宽度由 94% 收到 92%，右侧留出一点空隙，更容易点空白处收起。' },
+        { t: '登记表单两行归位', d: '登记提交页里，「标记」行移到「条件判断」的下一行，「位置」行移到「标签」的下一行，填写顺序更顺；字段本身与保存逻辑不变，历史登记不受影响。' }
+      ]
+    },
+    {
       id: 'whatsnew-1416',
       title: '八十六、v1.4.1.6 更新要点',
       intro: '这一版只改位置候选的取数范围，做到「既隔离又共用」：位置输入框点进去还没打字时，只列当前模块用过的位置；一旦开始输入，就在整个实例里跨所有模块搜。五个位置输入口（瞬间、记事、待办、文章、登记）一起生效，数据结构与已保存的位置都不变。',
@@ -2778,6 +2799,27 @@ const EN = {
         { t: 'Zero line and mobile tooltip', d: 'The value-0 grid line becomes a dashed line with theme-aware colour (light grey in dark mode so it does not disappear). Tapping outside the chart on a phone hides the tooltip.' },
         { t: 'No more manual cache clearing', d: 'The entry HTML is served with no-store while hashed assets stay immutable; a small version watcher compares the entry script and reloads once when a new build is detected. Upgrades are picked up on the next visit.' },
         { t: 'Upgrade compatibility', d: 'The register table gains a deleted_at column (NULL for all existing rows, meaning not deleted). The unit table was confirmed unused before being dropped. Nothing else changes, so existing data upgrades in place.' }
+      ]
+    },
+    {
+      id: 'en-whatsnew-1417',
+      title: '87. What is new in v1.4.1.7',
+      intro: 'This release defines exactly what Enter and Backspace do inside lists, and removes the brief flash of the text toolbar when Chinese punctuation is committed. The note tree gains a right-click / long-press menu and remembers which folders are open, refreshing the editor on a phone no longer flashes the tree first, and two register form rows move to where they belong.',
+      items: [
+        { t: 'Top-level empty item: Enter makes a paragraph', d: 'Pressing Enter on a list item that only has a bullet and no text removes the bullet and leaves a normal paragraph. It no longer spawns another empty item or traps you in the list.' },
+        { t: 'Nested empty item: Enter outdents one level', d: 'An empty item at level two or deeper moves up one level per Enter press; once it reaches level one, the next Enter turns it into a paragraph. Two presses back out two levels, so the structure is always visible.' },
+        { t: 'Non-empty item: Enter creates a sibling', d: 'Pressing Enter at the end of any nested item creates a sibling of the same kind and level — task lists stay task lists and ordered lists keep counting. This still holds when the editor option "Enter inserts a line break" is enabled: inside lists, Enter is a structural action.' },
+        { t: 'Empty item: Backspace drops the bullet', d: 'Backspace on an empty item removes the bullet and leaves a paragraph; for a nested item the paragraph stays at the same indentation, becoming a child block of the item above. On a non-empty item Backspace deletes characters as usual, and only once it is empty does the next press drop the bullet.' },
+        { t: 'Child paragraph of a list item', d: 'Enter on an empty paragraph under a list item creates a sibling list item at that same level so you can keep writing the list; Backspace removes the empty line and puts the cursor at the end of the parent text. With text present, Enter splits into another paragraph, and Backspace after emptying it again deletes the paragraph.' },
+        { t: 'Ordered numbering is preserved', d: 'When an item in the middle of an ordered list loses its bullet, the list after it continues from the original number (1, 2, 3 with the second unlisted still shows 3) instead of restarting at 1.' },
+        { t: 'No more toolbar flash on Chinese punctuation', d: 'Typing punctuation such as the full-width comma or period with a Chinese IME no longer flashes the text selection toolbar, and the punctuation is not left selected. Selecting text by hand still shows the toolbar as before.' },
+        { t: 'The cursor toolbar can really be turned off', d: 'Clearing the cursor toolbar field in editor settings and saving now leaves it off: no default tools are filled back in and the floating bar no longer appears on empty lines. Type the tool names back in to restore it.' },
+        { t: 'Right-click and long-press menu on the tree', d: 'Right-clicking a note tree node (long-press on a phone) opens a menu with Edit node, Open in new tab, New child, Rename and Delete node. Opening in a new tab goes straight to that note’s editor, which is handy for writing side by side.' },
+        { t: 'The tree remembers what is open', d: 'Expanded and collapsed folders are stored in the browser, per instance, so a refresh or a return visit keeps the tree exactly as you left it. The expand-all and collapse-all buttons are remembered too.' },
+        { t: 'New child opens its editor', d: 'Creating a child from the tree switches straight to the new note’s editor; on a phone the tree drawer also closes, so you are not left staring at the tree after creating.' },
+        { t: 'No tree flash when refreshing on a phone', d: 'Refreshing an editor page on a phone loads the note from the address directly, without flashing the tree page in between; a small loading placeholder is shown while it loads.' },
+        { t: 'Tree drawer is 92% wide on phones', d: 'The mobile tree drawer narrows from 94% to 92%, leaving a small gap on the right that makes it easier to tap outside and close.' },
+        { t: 'Two register form rows moved', d: 'In the register form the Marker row now sits directly under Conditions, and the Location row directly under Tags. The fields and their saving behaviour are unchanged, and existing entries are unaffected.' }
       ]
     },
     {

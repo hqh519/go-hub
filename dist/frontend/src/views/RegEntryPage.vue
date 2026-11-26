@@ -3,11 +3,12 @@
         v1.4.1.3 登记提交页（独立页面）
         ----------------------------------------------------------------------------
         需求：登记表单从弹窗改成独立页面（/reg/new、/reg/edit/:id）。
-        字段顺序沿用原来的参考图：标题 / 详情 / 地点 / 三个时间 / 条目 / 描述 /
-        类型·性质 / 数值·份量 / 单位·分母·币种 / 发生人·关联人 / 标签，
+        字段顺序沿用原来的参考图：标题 / 详情 / 三个时间 / 条目 / 描述 /
+        类型·性质 / 数值·份量 / 单位·分母·币种 / 条件判断 / 标记 / 发生人·关联人 / 标签 / 位置，
         这一版新增两块：
           · 子清单组（名称 / 性质 / 数值 / 份量，可无限添加，一起计入总数值）；
           · 条件判断（条件 / 判断值 / 结果，可无限添加，命中结果在「我的发布」显示）。
+        v1.4.1.7（需求）：标记挪到「条件判断」下一行、位置挪到「标签」下一行。
         页面骨架与文章编辑页一致：顶栏（页面切换 + 返回 + 保存）+ 可滚动正文。
     -->
     <div class="rep-page">
@@ -57,19 +58,6 @@
                         :autosize="{ minRows: 2 }"
                         maxlength="1000"
                         :placeholder="$t('reg.fieldDetailPh')"
-                    />
-                </div>
-
-                <!-- 地点 -->
-                <div class="reg-cell reg-span-6">
-                    <span class="reg-cell-label">{{ $t('reg.fieldPlace') }}</span>
-                    <el-autocomplete
-                        v-model="form.placeName"
-                        class="reg-plain"
-                        :fetch-suggestions="(q, cb) => suggestFrom('places', q, cb)"
-                        :placeholder="$t('reg.fieldPlacePh')"
-                        clearable
-                        maxlength="80"
                     />
                 </div>
 
@@ -357,6 +345,29 @@
                 </div>
 
 
+                <!--
+                    v1.4.1.4（需求）：标记 —— 直接复刻「发布瞬间」的标记，
+                    el-autocomplete 可手输 / 可查历史 / 可直选，单值，落 markers 表
+                    （type=register，按「用户 + 实例 + 内容类型」隔离）。
+                    v1.4.1.7（需求）：整行从「标签」下方移到「条件判断」的下一行。
+                -->
+                <div class="reg-cell reg-span-6">
+                    <span class="reg-cell-label">{{ $t('reg.fieldMarker') }}</span>
+                    <el-autocomplete
+                        v-model="form.marker"
+                        class="reg-plain reg-full"
+                        :fetch-suggestions="(q, cb) => suggestFrom('markers', q, cb)"
+                        :trigger-on-focus="true"
+                        :placeholder="$t('reg.fieldMarkerPh')"
+                        clearable
+                        maxlength="120"
+                    >
+                        <template #prefix>
+                            <font-awesome-icon icon="highlighter" class="reg-marker-icon" />
+                        </template>
+                    </el-autocomplete>
+                </div>
+
                 <!-- 发生人 / 关联人 -->
                 <div class="reg-cell reg-span-3">
                     <span class="reg-cell-label">{{ $t('reg.fieldSubject') }}</span>
@@ -400,25 +411,20 @@
                 </div>
 
                 <!--
-                    v1.4.1.4（需求）：标签下一行新增「标记」，直接复刻「发布瞬间」的标记 ——
-                    el-autocomplete 可手输 / 可查历史 / 可直选，单值，落 markers 表
-                    （type=register，按「用户 + 实例 + 内容类型」隔离）。
+                    v1.4.1.7（需求）：位置（原「地点」）挪到「标签」的下一行，
+                    数据仍落共用的 locations 字典，候选走两段式：
+                    聚焦未输入只给登记这一类，输入后跨全实例所有类型。
                 -->
                 <div class="reg-cell reg-span-6">
-                    <span class="reg-cell-label">{{ $t('reg.fieldMarker') }}</span>
+                    <span class="reg-cell-label">{{ $t('reg.fieldPlace') }}</span>
                     <el-autocomplete
-                        v-model="form.marker"
-                        class="reg-plain reg-full"
-                        :fetch-suggestions="(q, cb) => suggestFrom('markers', q, cb)"
-                        :trigger-on-focus="true"
-                        :placeholder="$t('reg.fieldMarkerPh')"
+                        v-model="form.placeName"
+                        class="reg-plain"
+                        :fetch-suggestions="(q, cb) => suggestFrom('places', q, cb)"
+                        :placeholder="$t('reg.fieldPlacePh')"
                         clearable
-                        maxlength="120"
-                    >
-                        <template #prefix>
-                            <font-awesome-icon icon="highlighter" class="reg-marker-icon" />
-                        </template>
-                    </el-autocomplete>
+                        maxlength="80"
+                    />
                 </div>
             </div>
 

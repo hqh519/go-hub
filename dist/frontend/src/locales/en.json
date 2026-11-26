@@ -3365,7 +3365,7 @@
     "backlinks": "Backlinks",
     "backlinksEmpty": "No other note links here yet",
     "inputToolsConfig": "Cursor toolbar",
-    "inputToolsTip": "A small toolbar follows the cursor when it sits on an empty line. One group per line; tool groups [Name a b], | dividers and pc= / m= prefixes are supported. Leave empty for the built-in set.",
+    "inputToolsTip": "A small toolbar follows the cursor when it sits on an empty line. One group per line; tool groups [Name a b], | dividers and pc= / m= prefixes are supported. Clear the box and save to disable the cursor toolbar.",
     "slashToolsConfig": "Slash commands",
     "slashToolsTip": "Commands shown in the / menu. One group per line, | adds a divider, pc= / m= prefixes are supported. Each entry shows an icon, name and shortcut hint.",
     "colorMode": "Colour mode",
@@ -3705,7 +3705,9 @@
     "exitFocus": "Exit focus",
     "nodeClickFolderExpand": "Click folder node to expand children",
     "markerClear": "Clear marker",
-    "openTree": "Node tree"
+    "openTree": "Node tree",
+    "openInNewTab": "Open in new tab",
+    "newTabBlocked": "The browser blocked the new tab. Allow pop-ups for this site and try again."
   },
   "article": {
     "treeTitle": "Categories",

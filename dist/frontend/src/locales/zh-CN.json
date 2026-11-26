@@ -3360,7 +3360,7 @@
     "backlinks": "反链",
     "backlinksEmpty": "还没有其他笔记引用这篇",
     "inputToolsConfig": "光标工具栏配置",
-    "inputToolsTip": "光标停在空行时，编辑区里会浮出一条跟随光标的工具条。一行一组，支持 [组名 tool1 tool2] 工具组、| 分隔线与 pc= / m= 前缀；留空则用内置默认。",
+    "inputToolsTip": "光标停在空行时，编辑区里会浮出一条跟随光标的工具条。一行一组，支持 [组名 tool1 tool2] 工具组、| 分隔线与 pc= / m= 前缀；清空输入框并保存则不再启用光标工具栏。",
     "slashToolsConfig": "/命令菜单配置",
     "slashToolsTip": "输入 / 弹出的命令菜单里显示哪些工具。一行一组，可用 | 生成分隔线，支持 pc= / m= 前缀。菜单里每一项都会显示图标、名称与快捷键提示。",
     "colorMode": "配色模式",
@@ -3700,7 +3700,9 @@
     "exitFocus": "退出聚焦",
     "nodeClickFolderExpand": "点击目录节点展开子级",
     "markerClear": "清除标记",
-    "openTree": "节点树"
+    "openTree": "节点树",
+    "openInNewTab": "在新标签页打开",
+    "newTabBlocked": "浏览器拦截了新标签页，请允许弹出窗口后重试"
   },
   "article": {
     "treeTitle": "文章分类",
