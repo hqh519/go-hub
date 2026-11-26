@@ -73,7 +73,20 @@
                         <span v-if="item.placeName" class="reg-item-place">
                             <font-awesome-icon icon="location-dot" />{{ item.placeName }}
                         </span>
-                        <span class="reg-item-amount" :class="amountClass(item)">{{ fmtAmount(item) }}</span>
+                        <!-- v1.4.1.4：登记标记（与发布瞬间同一套 markers 表） -->
+                        <span v-if="item.markerName" class="reg-item-mark">
+                            <font-awesome-icon icon="highlighter" />{{ item.markerName }}
+                        </span>
+                        <!--
+                            v1.4.1.4（需求）：数值改成可点击 —— 点开看「默认数值 + 全部子清单组 + 合计」。
+                        -->
+                        <button
+                            type="button"
+                            class="reg-item-amount"
+                            :class="amountClass(item)"
+                            :title="$t('reg.subDetailOpen')"
+                            @click.stop="openBreakdown(item)"
+                        >{{ fmtAmount(item) }}</button>
                         <!--
                             v1.4.1.3（需求）：条件判断的结果放在数值后面 —— 它在卡片上是一条
                             「结论」，与时间 / 地点 / 数值同属首行的摘要信息；放在标题或详情里
@@ -231,6 +244,56 @@
         />
 
         <!-- v1.4.1.3：登记提交表单改成独立页面（/reg/new、/reg/edit/:id），这里不再挂弹窗 -->
+
+        <!--
+            v1.4.1.4（需求）：数值明细 —— 点卡片上的数值弹出。
+            列出「默认数值 × 默认份量」与全部子清单组，最后给合计，
+            与后端 total（金额口径）完全一致，账目一眼能对上。
+        -->
+        <el-dialog v-model="breakdownVisible" :title="$t('reg.subDetailTitle')" width="480px" append-to-body>
+            <div v-if="breakdownItem" class="reg-bd">
+                <p class="reg-bd-hint">{{ $t('reg.subDetailHint') }}</p>
+                <div class="reg-bd-row reg-bd-row--head">
+                    <span>{{ $t('reg.subDetailDefault') }}</span>
+                    <span>{{ $t('reg.fieldAmount') }}</span>
+                    <span>{{ $t('reg.fieldQuantity') }}</span>
+                    <span>{{ $t('reg.subGroupAmount') }}</span>
+                </div>
+                <div class="reg-bd-row">
+                    <span class="reg-bd-name">{{ breakdownItem.trackerName || $t('reg.subDetailDefault') }}</span>
+                    <span>{{ fmtNum(breakdownItem.amount) }}</span>
+                    <span>{{ fmtNum(breakdownItem.quantity || 1) }}</span>
+                    <span>{{ fmtNum(defaultValueOf(breakdownItem)) }}</span>
+                </div>
+
+                <p class="reg-bd-sub">{{ $t('reg.subDetailSubs') }}</p>
+                <div v-if="!breakdownItem.subGroups || !breakdownItem.subGroups.length" class="reg-bd-empty">
+                    {{ $t('reg.subDetailEmpty') }}
+                </div>
+                <template v-else>
+                    <div class="reg-bd-row reg-bd-row--head">
+                        <span>{{ $t('reg.subGroupName') }}</span>
+                        <span>{{ $t('reg.fieldAmount') }}</span>
+                        <span>{{ $t('reg.fieldQuantity') }}</span>
+                        <span>{{ $t('reg.subGroupAmount') }}</span>
+                    </div>
+                    <div v-for="(g, gi) in breakdownItem.subGroups" :key="`bd-${gi}`" class="reg-bd-row">
+                        <span class="reg-bd-name">{{ g.name || '—' }}</span>
+                        <span>{{ fmtNum(g.amount) }}</span>
+                        <span>{{ fmtNum(g.quantity) }}</span>
+                        <span>{{ fmtNum(subLineOf(g)) }}</span>
+                    </div>
+                </template>
+
+                <div class="reg-bd-total">
+                    <span>{{ $t('reg.subDetailTotal') }}</span>
+                    <strong>{{ fmtAmount(breakdownItem) }}</strong>
+                </div>
+            </div>
+            <template #footer>
+                <el-button size="small" type="primary" @click="breakdownVisible = false">{{ $t('common.close') }}</el-button>
+            </template>
+        </el-dialog>
     </section>
 </template>
 
@@ -292,6 +355,9 @@ export default {
             detailFile: null,
             detailFileLink: '',
             detailUrls: null,
+            /* v1.4.1.4：数值明细弹窗 */
+            breakdownVisible: false,
+            breakdownItem: null,
         };
     },
     computed: {
@@ -638,6 +704,8 @@ export default {
              * v1.4.1.3（需求）：类型 = 时长时，数值改按「截止 - 起始」的天数显示
              * （没有起始减发生时间，再没有减登记时间），与登记管理页的计算口径一致。
              * 天数由后端 durationDays 给出 —— 两边同一份实现，不会各算一套。
+             * v1.4.1.4（需求）：条目单位选「时」时按小时换算、选「天」按天换算，
+             * 单位文案跟着 durationUnit 走。
              */
             const isDuration = String((item && item.tracker && item.tracker.valueType) || '') === 'duration';
             const dir = Number(item.direction) || 0;
@@ -645,13 +713,41 @@ export default {
             if (isDuration) {
                 const days = Number(item.durationDays) || 0;
                 const abs = Math.abs(days);
-                return `${sign}${sign ? abs : days} 天`;
+                const unit = String(item.durationUnit || '') === '小时'
+                    ? this.$t('reg.unitHourShort')
+                    : this.$t('reg.durDay');
+                return `${sign}${sign ? abs : days} ${unit}`;
             }
             const n = Number(item.amount) * (Number(item.quantity) || 1) + subTotalOf(item);
             const v = Number.isFinite(n) ? n : 0;
             const abs = Math.abs(v);
             const unit = item.unit ? ` ${item.unit}${item.portion ? `/${item.portion}` : ''}` : '';
             return `${sign}${sign ? abs : v}${unit}`;
+        },
+        /* ── v1.4.1.4：数值明细 ───────────────────────────────── */
+        openBreakdown(item) {
+            this.breakdownItem = item || null;
+            this.breakdownVisible = !!item;
+        },
+        /** 数字展示：去掉浮点尾巴，最多 4 位小数 */
+        fmtNum(v) {
+            const n = Number(v);
+            if (!Number.isFinite(n)) return '—';
+            return String(Math.round(n * 10000) / 10000);
+        },
+        /** 默认数值 × 默认份量（份量为空 / 0 按 1） */
+        defaultValueOf(item) {
+            if (!item) return 0;
+            const q = Number(item.quantity);
+            const qty = !Number.isFinite(q) || q === 0 ? 1 : q;
+            return Math.round(Number(item.amount || 0) * qty * 10000) / 10000;
+        },
+        /** 单条子清单组的小计 = 数值 × 份量 */
+        subLineOf(g) {
+            const q = Number(g && g.quantity);
+            const qty = !Number.isFinite(q) || q === 0 ? 1 : q;
+            const a = Number(g && g.amount);
+            return Math.round((Number.isFinite(a) ? a : 0) * qty * 10000) / 10000;
         },
         amountClass(item) {
             const dir = Number(item.direction) || 0;
@@ -804,8 +900,104 @@ export default {
  */
 .reg-item-amount {
     margin-left: auto;
+    /* v1.4.1.4：数值改成按钮（点开数值明细），这里把按钮的默认样式清掉 */
+    display: inline-flex;
+    align-items: center;
+    padding: 0 2px;
+    border: 0;
+    background: transparent;
+    font-family: inherit;
     font-size: 14px;
     font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+}
+
+.reg-item-amount:hover {
+    text-decoration: underline dotted;
+    text-underline-offset: 3px;
+}
+
+/* v1.4.1.4：登记标记（与瞬间的标记同色系） */
+.reg-item-mark {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 0 7px;
+    border-radius: 999px;
+    background: var(--el-fill-color-light);
+    color: var(--el-text-color-secondary);
+    font-size: 11px;
+    line-height: 17px;
+}
+
+.reg-item-mark svg {
+    opacity: 0.7;
+}
+
+/* v1.4.1.4：数值明细弹窗 */
+.reg-bd {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 12px;
+    color: var(--el-text-color-regular);
+    text-align: left;
+}
+
+.reg-bd-hint,
+.reg-bd-sub {
+    margin: 0;
+    color: var(--el-text-color-placeholder);
+    font-size: 11px;
+}
+
+.reg-bd-sub {
+    margin-top: 8px;
+    font-weight: 600;
+    color: var(--el-text-color-secondary);
+}
+
+.reg-bd-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 0.8fr) minmax(0, 1fr);
+    align-items: center;
+    gap: 6px;
+    padding: 5px 2px;
+    border-bottom: 1px solid var(--el-border-color-lighter);
+    font-variant-numeric: tabular-nums;
+}
+
+.reg-bd-row--head {
+    color: var(--el-text-color-placeholder);
+    font-size: 11px;
+    background: var(--el-fill-color-lighter);
+}
+
+.reg-bd-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.reg-bd-empty {
+    padding: 6px 2px;
+    color: var(--el-text-color-placeholder);
+}
+
+.reg-bd-total {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px solid var(--el-border-color);
+    font-size: 13px;
+    color: var(--el-text-color-primary);
+}
+
+.reg-bd-total strong {
+    font-size: 16px;
     font-variant-numeric: tabular-nums;
 }
 

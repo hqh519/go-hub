@@ -93,9 +93,9 @@ let NotesController = class NotesController {
         const { viewer } = this.ctx(req);
         return this.notes.tagAdmin(instanceId || '', kind || '', viewer);
     }
-    async locations(req, instanceId, q) {
+    async locations(req, instanceId, q, type) {
         const { viewer } = this.ctx(req);
-        return this.notes.pickLocations(viewer, instanceId || '', q || '');
+        return this.notes.pickLocations(viewer, instanceId || '', q || '', type || '');
     }
     async comments(req, id, instanceId, page, pageSize) {
         const { viewer, isAdmin } = this.ctx(req);
@@ -291,8 +291,9 @@ __decorate([
     __param(0, (0, common_1.Req)()),
     __param(1, (0, common_1.Query)('instanceId')),
     __param(2, (0, common_1.Query)('q')),
+    __param(3, (0, common_1.Query)('type')),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [Object, String, String]),
+    __metadata("design:paramtypes", [Object, String, String, String]),
     __metadata("design:returntype", Promise)
 ], NotesController.prototype, "locations", null);
 __decorate([

@@ -10,6 +10,8 @@ exports.RegService = exports.REG_CONDITION_OPS = exports.REG_AXIS_Y = exports.RE
 const common_1 = require("@nestjs/common");
 const prisma_1 = require("../common/prisma");
 const tags_1 = require("../common/tags");
+const locations_1 = require("../common/locations");
+const markers_1 = require("../common/markers");
 const notes_util_1 = require("../notes/notes.util");
 exports.REG_VALUE_TYPES = ['stock', 'flow', 'count', 'duration', 'ratio', 'price'];
 exports.REG_CURRENCIES = ['', 'CNY', 'USD'];
@@ -170,6 +172,23 @@ let RegService = class RegService {
             skipDuplicates: true,
         });
     }
+    async syncEntryMarker(entryId, name, instanceId, owner) {
+        const n = String(name || '').trim().slice(0, 120);
+        const marker = n ? await (0, markers_1.findOrCreateMarker)(n, instanceId, owner, markers_1.MARKER_TYPE_REGISTER) : null;
+        await prisma_1.prisma.regEntryMarker.deleteMany({ where: { entryId } });
+        if (!marker)
+            return;
+        await prisma_1.prisma.regEntryMarker.create({ data: { entryId, markerId: marker.id } }).catch(() => undefined);
+    }
+    async listMarkerNames(instanceId, owner) {
+        const rows = await prisma_1.prisma.marker.findMany({
+            where: { instanceId: String(instanceId || ''), type: markers_1.MARKER_TYPE_REGISTER, scope: String(owner || '') },
+            select: { name: true },
+            orderBy: { createdAt: 'desc' },
+            take: 200,
+        });
+        return rows.map((r) => r.name).filter(Boolean);
+    }
     async listTagNames(instanceId, owner) {
         const rows = await prisma_1.prisma.tag.findMany({
             where: { ...(0, tags_1.tagScope)(instanceId, tags_1.TAG_TYPE_REGISTER, owner) },
@@ -193,6 +212,7 @@ let RegService = class RegService {
         const map = new Map(counts.map((c) => [c.trackerId, c._count._all]));
         return rows.map((r) => ({
             ...r,
+            conditions: parseConditions(r.conditions),
             count: map.get(r.id) || 0,
             createdAt: r.createdAt.getTime(),
             updatedAt: r.updatedAt.getTime(),
@@ -217,6 +237,11 @@ let RegService = class RegService {
             const descIn = text(input.trackerDesc, 500);
             if (descIn && !String(existed.desc || '').trim())
                 patch.desc = descIn;
+            if (input.conditions !== undefined && !parseConditions(existed.conditions).length) {
+                const rules = normConditions(input.conditions);
+                if (rules.length)
+                    patch.conditions = JSON.stringify(rules);
+            }
             if (Object.keys(patch).length) {
                 const row = await prisma_1.prisma.regTracker.update({ where: { id: existed.id }, data: patch });
                 return { row, locked: true };
@@ -236,6 +261,7 @@ let RegService = class RegService {
                 unitKind: String(input.unitKind || '').slice(0, 24),
                 precision: Math.max(0, Math.min(6, Math.round(num(input.precision, 2)))),
                 desc: text(input.trackerDesc, 500),
+                conditions: JSON.stringify(normConditions(input.conditions)),
             },
         });
         return { row, locked: false };
@@ -270,10 +296,11 @@ let RegService = class RegService {
                 ...(input.scene === undefined ? {} : { scene: String(input.scene).slice(0, 24) }),
                 ...(input.note === undefined ? {} : { note: String(input.note).slice(0, 200) }),
                 ...(input.desc === undefined ? {} : { desc: String(input.desc).trim().slice(0, 500) }),
+                ...(input.conditions === undefined ? {} : { conditions: JSON.stringify(normConditions(input.conditions)) }),
                 ...(input.precision === undefined ? {} : { precision: Math.max(0, Math.min(6, Math.round(num(input.precision, 2)))) }),
             },
         });
-        return { id: row.id, name: row.name, unit: row.unit, portion: row.portion, valueType: row.valueType, desc: row.desc };
+        return { id: row.id, name: row.name, unit: row.unit, portion: row.portion, valueType: row.valueType, desc: row.desc, conditions: parseConditions(row.conditions) };
     }
     async mergeTrackers(targetId, sourceIds, owner) {
         const target = await prisma_1.prisma.regTracker.findFirst({ where: { id: String(targetId || ''), owner } });
@@ -331,11 +358,12 @@ let RegService = class RegService {
             where.occurredAt = { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) };
         const kw = String(q.keyword || '').trim();
         if (kw) {
+            const placeIds = await (0, locations_1.locationIdsByKeyword)(kw, String(q.instanceId || ''), String(q.owner || ''));
             where.OR = [
                 { title: { contains: kw } },
                 { event: { contains: kw } },
                 { tracker: { name: { contains: kw } } },
-                { placeName: { contains: kw } },
+                ...(placeIds.length ? [{ locationId: { in: placeIds } }] : []),
                 { subjectName: { contains: kw } },
             ];
         }
@@ -346,12 +374,14 @@ let RegService = class RegService {
                 include: {
                     tracker: { select: { id: true, name: true, valueType: true, unit: true, portion: true } },
                     tagLinks: { select: { tag: { select: { name: true } } } },
+                    markers: { select: { marker: { select: { name: true } } } },
                 },
                 orderBy: [{ occurredAt: 'desc' }, { createdAt: 'desc' }],
                 skip: (page - 1) * pageSize,
                 take: pageSize,
             }),
         ]);
+        await (0, locations_1.attachLocationNames)(rows);
         const views = await this.resolveAttachments(rows.flatMap((r) => parseArr(r.attachments)));
         const prevs = await this.previousEntries(rows, String(q.owner || ''), String(q.instanceId || ''));
         return {
@@ -391,6 +421,8 @@ let RegService = class RegService {
     }
     entryView(r, views, prevs) {
         const tracker = r.tracker || null;
+        if (tracker)
+            tracker.conditions = parseConditions(tracker.conditions);
         const tagLinks = Array.isArray(r.tagLinks) ? r.tagLinks : [];
         const ids = parseArr(r.attachments);
         const map = views || null;
@@ -418,6 +450,10 @@ let RegService = class RegService {
             conditions,
             total: Math.round(total * 10000) / 10000,
             durationDays,
+            durationUnit: String(tracker?.valueType || '') === 'duration'
+                ? (this.durationUnitOf(r) === 'hour' ? '小时' : '天')
+                : '',
+            markerName: String((Array.isArray(r.markers) ? r.markers[0]?.marker?.name : '') || ''),
             verdict: verdictOf(total, conditions),
             attachmentViews: map
                 ? ids.map((id) => map.get(id)).filter(Boolean)
@@ -429,12 +465,14 @@ let RegService = class RegService {
         const row = await prisma_1.prisma.regEntry.findFirst({
             where: { id: String(id || ''), owner: String(owner || '') },
             include: {
-                tracker: { select: { id: true, name: true, valueType: true, unit: true, portion: true, desc: true } },
+                tracker: { select: { id: true, name: true, valueType: true, unit: true, portion: true, desc: true, conditions: true } },
                 tagLinks: { select: { tag: { select: { name: true } } } },
+                markers: { select: { marker: { select: { name: true } } } },
             },
         });
         if (!row)
             return null;
+        await (0, locations_1.attachLocationNames)([row]);
         const views = await this.resolveAttachments(parseArr(row.attachments));
         return this.entryView(row, views);
     }
@@ -504,6 +542,9 @@ let RegService = class RegService {
             ? Math.round(num(input.direction, 0))
             : 0;
         const signedAmount = direction === 1 ? Math.abs(amount) : (direction === -1 ? -Math.abs(amount) : amount);
+        const trackerConds = parseConditions(row.conditions);
+        const effectiveConds = trackerConds.length ? trackerConds : normConditions(input.conditions);
+        const place = await (0, locations_1.findOrCreateLocation)(text(input.placeName, 80), String(input.instanceId || ''), owner, locations_1.LOCATION_TYPE.register);
         const created = await prisma_1.prisma.regEntry.create({
             data: {
                 trackerId: row.id,
@@ -516,18 +557,21 @@ let RegService = class RegService {
                 dueAt: dateOf(input.dueAt),
                 subjectName: text(input.subjectName, 40),
                 relatedName: text(input.relatedName, 40),
-                placeName: text(input.placeName, 80),
+                locationId: place ? place.id : '',
                 amount: signedAmount,
                 quantity,
                 direction,
                 subGroups: JSON.stringify(normSubGroups(input.subGroups)),
-                conditions: JSON.stringify(normConditions(input.conditions)),
+                conditions: JSON.stringify(effectiveConds),
                 currency: exports.REG_CURRENCIES.includes(String(input.currency || '')) ? String(input.currency || '') : '',
                 attachments: JSON.stringify(Array.isArray(input.attachments) ? input.attachments.map(String).slice(0, 30) : []),
                 docNoteId: String(input.docNoteId || ''),
             },
         });
         await this.syncEntryTags(created.id, Array.isArray(input.tags) ? input.tags.map(String) : [], String(input.instanceId || ''), owner).catch(() => undefined);
+        if (input.marker !== undefined) {
+            await this.syncEntryMarker(created.id, String(input.marker || ''), String(input.instanceId || ''), owner).catch(() => undefined);
+        }
         await prisma_1.prisma.regTracker.update({ where: { id: row.id }, data: { updatedAt: new Date() } }).catch(() => undefined);
         return { id: created.id, trackerId: row.id, locked: 'locked' in tracker ? tracker.locked : false };
     }
@@ -552,6 +596,21 @@ let RegService = class RegService {
         const signedAmount = direction === 1
             ? Math.abs(nextAmount)
             : (direction === -1 ? -Math.abs(nextAmount) : nextAmount);
+        let nextLocationId;
+        if (input.placeName !== undefined) {
+            const name = text(input.placeName, 80);
+            if (!name)
+                nextLocationId = '';
+            else {
+                const place = await (0, locations_1.findOrCreateLocation)(name, String(input.instanceId || existed.instanceId || ''), owner, locations_1.LOCATION_TYPE.register);
+                nextLocationId = place ? place.id : '';
+            }
+        }
+        const condRow = await prisma_1.prisma.regTracker.findUnique({ where: { id: nextTrackerId }, select: { conditions: true } });
+        const trackerConds = parseConditions(condRow?.conditions);
+        const nextConds = trackerConds.length
+            ? trackerConds
+            : (input.conditions === undefined ? null : normConditions(input.conditions));
         const updated = await prisma_1.prisma.regEntry.update({
             where: { id: existed.id },
             data: {
@@ -563,14 +622,14 @@ let RegService = class RegService {
                 ...(input.dueAt === undefined ? {} : { dueAt: dateOf(input.dueAt) }),
                 ...(input.subjectName === undefined ? {} : { subjectName: text(input.subjectName, 40) }),
                 ...(input.relatedName === undefined ? {} : { relatedName: text(input.relatedName, 40) }),
-                ...(input.placeName === undefined ? {} : { placeName: text(input.placeName, 80) }),
+                ...(nextLocationId === undefined ? {} : { locationId: nextLocationId }),
                 ...(input.amount === undefined && input.direction === undefined ? {} : { amount: signedAmount }),
                 ...(input.direction === undefined ? {} : { direction }),
                 ...(input.quantity === undefined || input.quantity === ''
                     ? {}
                     : { quantity: num(input.quantity, existed.quantity) }),
                 ...(input.subGroups === undefined ? {} : { subGroups: JSON.stringify(normSubGroups(input.subGroups)) }),
-                ...(input.conditions === undefined ? {} : { conditions: JSON.stringify(normConditions(input.conditions)) }),
+                ...(nextConds === null ? {} : { conditions: JSON.stringify(nextConds) }),
                 ...(input.currency === undefined
                     ? {}
                     : { currency: exports.REG_CURRENCIES.includes(String(input.currency)) ? String(input.currency) : existed.currency }),
@@ -580,6 +639,9 @@ let RegService = class RegService {
         });
         if (input.tags !== undefined) {
             await this.syncEntryTags(updated.id, Array.isArray(input.tags) ? input.tags.map(String) : [], String(input.instanceId || existed.instanceId || ''), owner).catch(() => undefined);
+        }
+        if (input.marker !== undefined) {
+            await this.syncEntryMarker(updated.id, String(input.marker || ''), String(input.instanceId || existed.instanceId || ''), owner).catch(() => undefined);
         }
         return { id: updated.id };
     }
@@ -612,6 +674,7 @@ let RegService = class RegService {
             },
             orderBy: [{ occurredAt: 'desc' }, { createdAt: 'desc' }],
         });
+        await (0, locations_1.attachLocationNames)(rows);
         const typeLabels = {
             stock: '存量', flow: '流水', count: '计数', duration: '时长', ratio: '比例', price: '单价',
         };
@@ -623,7 +686,7 @@ let RegService = class RegService {
             const p = (n) => String(n).padStart(2, '0');
             return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
         };
-        const heads = ['标题', '详情', '地点', '发生时间', '起始时间', '截止时间', '登记时间', '条目名称', '类型名称', '性质名称', '登记数值', '份量', '单位', '分母', '币种', '发生对象', '关联对象'];
+        const heads = ['标题', '详情', '位置', '发生时间', '起始时间', '截止时间', '登记时间', '条目名称', '类型名称', '性质名称', '登记数值', '份量', '单位', '分母', '币种', '发生对象', '关联对象'];
         const lines = [heads.map(c).join(',')];
         for (const r of rows) {
             const tk = r.tracker || {};
@@ -651,6 +714,10 @@ let RegService = class RegService {
             return qty + subQtyOf(subs);
         return num(r.amount) * qty + subTotalOf(subs);
     }
+    durationUnitOf(r) {
+        const u = String(r?.tracker?.unit || '').trim();
+        return u === '时' || u === '小时' || u === 'h' || u === 'hour' || u === 'hours' ? 'hour' : 'day';
+    }
     durationDaysOf(r) {
         const subs = parseSubGroups(r.subGroups);
         const extra = subTotalOf(subs);
@@ -663,7 +730,8 @@ let RegService = class RegService {
         const base = [start, occurred, created].find((t) => Number.isFinite(t));
         if (!Number.isFinite(base))
             return Math.round(extra * 100) / 100;
-        return Math.round(((due - base) / 86400000 + extra) * 100) / 100;
+        const per = this.durationUnitOf(r) === 'hour' ? 3600000 : 86400000;
+        return Math.round(((due - base) / per + extra) * 100) / 100;
     }
     async stats(q) {
         const instanceId = String(q.instanceId || '');
@@ -696,8 +764,10 @@ let RegService = class RegService {
             defaultWhere.subjectName = String(q.subjectName).trim();
         if (String(q.relatedName || '').trim())
             defaultWhere.relatedName = String(q.relatedName).trim();
-        if (String(q.placeName || '').trim())
-            defaultWhere.placeName = String(q.placeName).trim();
+        if (String(q.placeName || '').trim()) {
+            const locIds = await (0, locations_1.findLocationIds)(String(q.placeName).trim(), instanceId, String(q.owner || ''));
+            defaultWhere.locationId = locIds.length ? { in: locIds } : '__no_such_location__';
+        }
         const totalTags = (Array.isArray(q.tags) ? q.tags : String(q.tags || '').split(','))
             .map((t) => String(t || '').trim())
             .filter(Boolean)
@@ -728,6 +798,9 @@ let RegService = class RegService {
                 orderBy: { occurredAt: 'asc' },
             })
             : rows;
+        await (0, locations_1.attachLocationNames)(rows);
+        if (chartRows !== rows)
+            await (0, locations_1.attachLocationNames)(chartRows);
         let total = 0;
         let quantity = 0;
         let max = Number.NEGATIVE_INFINITY;
@@ -738,6 +811,7 @@ let RegService = class RegService {
         const weekday = [0, 0, 0, 0, 0, 0, 0];
         const values = [];
         const unitKeys = new Set();
+        const durUnits = new Set();
         for (const r of rows) {
             const m = durationMode ? this.durationDaysOf(r) : this.metricOf(r, axisY);
             const v = durationMode ? m : this.metricOf(r, 'value');
@@ -767,6 +841,8 @@ let RegService = class RegService {
             values.push(v);
             const tk = r.tracker || {};
             unitKeys.add(`${tk.unit || ''}|${tk.portion || ''}`);
+            if (durationMode)
+                durUnits.add(this.durationUnitOf(r) === 'hour' ? '小时' : '天');
         }
         const series = Array.from(buckets.values()).sort((a, b) => a.key.localeCompare(b.key));
         for (let i = 1; i < series.length; i += 1) {
@@ -812,7 +888,7 @@ let RegService = class RegService {
             byTracker,
             byWeekday,
             histogram: this.buildHistogram(values),
-            unit: durationMode ? '天' : (unitKeys.size > 1 ? '' : (firstTracker ? String(firstTracker.unit || '') : '')),
+            unit: durationMode ? (durUnits.size === 1 ? Array.from(durUnits)[0] : (durUnits.size ? '' : '天')) : (unitKeys.size > 1 ? '' : (firstTracker ? String(firstTracker.unit || '') : '')),
             portion: durationMode ? '' : (unitKeys.size > 1 ? '' : (firstTracker ? String(firstTracker.portion || '') : '')),
             currency: rows[0]?.currency || '',
             bucket,
@@ -1138,7 +1214,7 @@ let RegService = class RegService {
         const [rows, trackers] = await Promise.all([
             prisma_1.prisma.regEntry.findMany({
                 where: { owner: String(owner || ''), instanceId: String(instanceId || ''), deletedAt: null },
-                select: { placeName: true, subjectName: true, relatedName: true },
+                select: { locationId: true, subjectName: true, relatedName: true },
                 orderBy: { occurredAt: 'desc' },
                 take: 500,
             }),
@@ -1148,6 +1224,7 @@ let RegService = class RegService {
                 take: 500,
             }),
         ]);
+        await (0, locations_1.attachLocationNames)(rows);
         const collect = (key) => {
             const set = new Set();
             for (const r of rows) {
@@ -1172,6 +1249,7 @@ let RegService = class RegService {
             units: Array.from(units).filter(Boolean).slice(0, 50),
             portions: Array.from(portions).filter(Boolean).slice(0, 50),
             tags: await this.listTagNames(instanceId, owner),
+            markers: await this.listMarkerNames(instanceId, owner),
         };
     }
     async legendOptions(q) {
@@ -1191,7 +1269,7 @@ let RegService = class RegService {
         const rows = await prisma_1.prisma.regEntry.findMany({
             where: where,
             select: {
-                placeName: true,
+                locationId: true,
                 subjectName: true,
                 relatedName: true,
                 tagLinks: { select: { tag: { select: { name: true } } } },
@@ -1199,13 +1277,15 @@ let RegService = class RegService {
             orderBy: { occurredAt: 'desc' },
             take: 1000,
         });
+        await (0, locations_1.attachLocationNames)(rows);
         const places = new Set();
         const subjects = new Set();
         const related = new Set();
         const tags = new Set();
         for (const r of rows) {
-            if (r.placeName)
-                places.add(String(r.placeName));
+            const placeName = String(r.placeName || '');
+            if (placeName)
+                places.add(placeName);
             if (r.subjectName)
                 subjects.add(String(r.subjectName));
             if (r.relatedName)

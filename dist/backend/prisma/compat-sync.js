@@ -253,6 +253,214 @@ async function main() {
     }
 
     // ------------------------------------------------------------
+    // 规则 5：位置字典 locations（v1.4.1.4 建表，v1.4.1.5 加来源类型）
+    //
+    //   moment 的 note_moments.location、登记的 reg_entries.placeName 原来是各存一份
+    //   自由文本；1.4.1.4 统一抽到 locations 字典，各处只留 locationId。
+    //   db push 会**删掉**这两列，所以在它之前必须先把名称搬进字典并把 id 写回去，
+    //   否则升级后所有历史地点/位置直接消失。
+    //   1.4.1.5：字典加 type（moment / note / todo / article / register），
+    //   唯一键从「名称+实例+账户」改成四列 —— 同一个地名在各模块各存一条，
+    //   已有行按「谁在引用它」回填类型。
+    //   幂等：列已不存在（已升级过）就跳过；表已存在就用 IF NOT EXISTS。
+    // ------------------------------------------------------------
+    if (!CHECK_ONLY) {
+      if (!(await tableExists('locations'))) {
+        log('locations：字典表不存在，先建表（db push 随后会确认结构一致）');
+        await prisma.$executeRawUnsafe(
+          `CREATE TABLE IF NOT EXISTS locations (
+             id text PRIMARY KEY,
+             name text NOT NULL,
+             "instanceId" text NOT NULL DEFAULT '',
+             scope text NOT NULL DEFAULT '',
+             owner text NOT NULL DEFAULT '',
+             type text NOT NULL DEFAULT '',
+             metas text NOT NULL DEFAULT '{}',
+             "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+           )`,
+        );
+        await prisma.$executeRawUnsafe(
+          `CREATE UNIQUE INDEX IF NOT EXISTS "locations_name_instanceId_scope_type_key"
+             ON locations (name, "instanceId", scope, type)`,
+        );
+        await prisma.$executeRawUnsafe(
+          `CREATE INDEX IF NOT EXISTS locations_instanceId_scope_idx ON locations ("instanceId", scope)`,
+        );
+      } else {
+        // v1.4.1.5：老库补 type 列 → 回填 → 唯一键换成四列
+        if (!(await columnExists('locations', 'type'))) {
+          log('locations：补 type 列（来源类型 moment / note / todo / article / register）');
+          await prisma.$executeRawUnsafe(`ALTER TABLE locations ADD COLUMN IF NOT EXISTS type text NOT NULL DEFAULT ''`);
+        }
+        // 回填口径：具体优先 —— 文章 → 登记 → 笔记（按 notes.kind 再分瞬间 / 记事）
+        const known = ['articles', 'reg_entries', 'notes'];
+        const alive = [];
+        for (const t of known) if (await tableExists(t)) alive.push(t);
+        if (alive.includes('articles') && (await columnExists('articles', 'locationId'))) {
+          const hasType = await columnExists('articles', 'type');
+          const todoCond = hasType ? `a.type = 'todo'` : `false`;
+          await prisma
+            .$executeRawUnsafe(
+              `UPDATE locations l SET type = 'article'
+                 WHERE l.type = '' AND EXISTS (
+                   SELECT 1 FROM articles a WHERE a."locationId" = l.id AND NOT (${todoCond}))`,
+            )
+            .catch((e) => log(`locations：文章类型回填跳过（${String(e && e.message).split('\n')[0]}）`));
+          await prisma
+            .$executeRawUnsafe(
+              `UPDATE locations l SET type = 'todo'
+                 WHERE l.type = '' AND EXISTS (
+                   SELECT 1 FROM articles a WHERE a."locationId" = l.id AND ${todoCond})`,
+            )
+            .catch((e) => log(`locations：待办类型回填跳过（${String(e && e.message).split('\n')[0]}）`));
+        }
+        if (alive.includes('reg_entries') && (await columnExists('reg_entries', 'locationId'))) {
+          await prisma
+            .$executeRawUnsafe(
+              `UPDATE locations l SET type = 'register'
+                 WHERE l.type = '' AND EXISTS (
+                   SELECT 1 FROM reg_entries r WHERE r."locationId" = l.id)`,
+            )
+            .catch((e) => log(`locations：登记类型回填跳过（${String(e && e.message).split('\n')[0]}）`));
+        }
+        if (alive.includes('notes') && (await columnExists('notes', 'locationId'))) {
+          const hasKind = await columnExists('notes', 'kind');
+          const momentCond = hasKind ? `n.kind = 'moment'` : `true`;
+          await prisma
+            .$executeRawUnsafe(
+              `UPDATE locations l SET type = 'moment'
+                 WHERE l.type = '' AND EXISTS (
+                   SELECT 1 FROM notes n WHERE n."locationId" = l.id AND ${momentCond})`,
+            )
+            .catch((e) => log(`locations：瞬间类型回填跳过（${String(e && e.message).split('\n')[0]}）`));
+          await prisma
+            .$executeRawUnsafe(
+              `UPDATE locations l SET type = 'note'
+                 WHERE l.type = '' AND EXISTS (
+                   SELECT 1 FROM notes n WHERE n."locationId" = l.id AND NOT (${momentCond}))`,
+            )
+            .catch((e) => log(`locations：记事类型回填跳过（${String(e && e.message).split('\n')[0]}）`));
+        }
+        const untyped = await q(`SELECT count(*)::int AS n FROM locations WHERE type = ''`).catch(() => [{ n: 0 }]);
+        if (untyped[0] && untyped[0].n) log(`locations：${untyped[0].n} 条没有引用指向，type 留空（历史孤儿）`);
+        // 唯一键：3 列 → 4 列（旧索引名是 Prisma 按字段拼的，drop 掉再建，名字与 schema 对齐）
+        await prisma.$executeRawUnsafe(`DROP INDEX IF EXISTS "locations_name_instanceId_scope_key"`);
+        await prisma
+          .$executeRawUnsafe(
+            `CREATE UNIQUE INDEX IF NOT EXISTS "locations_name_instanceId_scope_type_key"
+               ON locations (name, "instanceId", scope, type)`,
+          )
+          .catch((e) => log(`locations：唯一索引重建失败（${String(e && e.message).split('\n')[0]}）`));
+        await prisma.$executeRawUnsafe(
+          `CREATE INDEX IF NOT EXISTS locations_instanceId_scope_idx ON locations ("instanceId", scope)`,
+        );
+        log('locations：type 列与四列唯一键就绪');
+      }
+    }
+
+    /** 在字典里查 / 建一条位置，返回 id（原生 SQL，不依赖 Prisma Client 的模型） */
+    const ensureLocation = async (name, instanceId, scope, type) => {
+      const n = String(name || '').trim().slice(0, 80);
+      if (!n) return '';
+      const kind = String(type || '');
+      const found = await q(
+        'SELECT id FROM locations WHERE name = $1 AND "instanceId" = $2 AND scope = $3 AND type = $4 LIMIT 1',
+        n,
+        String(instanceId || ''),
+        String(scope || ''),
+        kind,
+      );
+      if (found.length) return found[0].id;
+      const id = newId();
+      await prisma.$executeRawUnsafe(
+        `INSERT INTO locations (id, name, "instanceId", scope, owner, type, metas, "createdAt")
+         VALUES ($1, $2, $3, $4, $5, $6, '{}', CURRENT_TIMESTAMP)
+         ON CONFLICT (name, "instanceId", scope, type) DO NOTHING`,
+        id,
+        n,
+        String(instanceId || ''),
+        String(scope || ''),
+        String(scope || ''),
+        kind,
+      );
+      const again = await q(
+        'SELECT id FROM locations WHERE name = $1 AND "instanceId" = $2 AND scope = $3 AND type = $4 LIMIT 1',
+        n,
+        String(instanceId || ''),
+        String(scope || ''),
+        kind,
+      );
+      return again.length ? again[0].id : id;
+    };
+
+    // 5.1 瞬间：note_moments.location → notes.locationId
+    if ((await tableExists('note_moments')) && (await tableExists('notes')) && (await tableExists('locations'))) {
+      const hasNotesLoc = await columnExists('notes', 'locationId');
+      if (!hasNotesLoc) {
+        log('notes：缺少 locationId 列，先建列');
+        if (!CHECK_ONLY) {
+          await prisma.$executeRawUnsafe(`ALTER TABLE notes ADD COLUMN IF NOT EXISTS "locationId" text NOT NULL DEFAULT ''`);
+        }
+      }
+      const hasOldLoc = await columnExists('note_moments', 'location');
+      if (!hasOldLoc) {
+        log('note_moments：location 列已不存在（已升级过），跳过位置迁移');
+      } else if (!CHECK_ONLY) {
+        const rows = await q(
+          `SELECT m."noteId", m.location, n."instanceId", n.author
+             FROM note_moments m JOIN notes n ON n.id = m."noteId"
+            WHERE coalesce(m.location, '') <> '' AND coalesce(n."locationId", '') = ''`,
+        );
+        let moved = 0;
+        for (const r of rows) {
+          const id = await ensureLocation(r.location, r.instanceId, r.author, 'moment');
+          if (!id) continue;
+          await prisma.$executeRawUnsafe('UPDATE notes SET "locationId" = $1 WHERE id = $2', id, r.noteId);
+          moved += 1;
+        }
+        log(`note_moments：位置迁移完成 ${moved} 条${rows.length ? `（候选 ${rows.length}）` : ''}`);
+      }
+    }
+
+    // 5.2 登记：reg_entries.placeName → reg_entries.locationId
+    if ((await tableExists('reg_entries')) && (await tableExists('locations'))) {
+      const hasEntryLoc = await columnExists('reg_entries', 'locationId');
+      if (!hasEntryLoc) {
+        log('reg_entries：缺少 locationId 列，先建列');
+        if (!CHECK_ONLY) {
+          await prisma.$executeRawUnsafe(`ALTER TABLE reg_entries ADD COLUMN IF NOT EXISTS "locationId" text NOT NULL DEFAULT ''`);
+        }
+      }
+      const hasPlace = await columnExists('reg_entries', 'placeName');
+      if (!hasPlace) {
+        log('reg_entries：placeName 列已不存在（已升级过），跳过位置迁移');
+      } else if (!CHECK_ONLY) {
+        const rows = await q(
+          `SELECT id, "placeName", "instanceId", owner FROM reg_entries
+            WHERE coalesce("placeName", '') <> '' AND coalesce("locationId", '') = ''`,
+        );
+        let moved = 0;
+        for (const r of rows) {
+          const id = await ensureLocation(r.placeName, r.instanceId, r.owner, 'register');
+          if (!id) continue;
+          await prisma.$executeRawUnsafe('UPDATE reg_entries SET "locationId" = $1 WHERE id = $2', id, r.id);
+          moved += 1;
+        }
+        log(`reg_entries：位置迁移完成 ${moved} 条${rows.length ? `（候选 ${rows.length}）` : ''}`);
+      }
+    }
+
+    // 5.3 文章 / 待办：新增 locationId（无需回填）
+    if (await tableExists('articles')) {
+      if (!(await columnExists('articles', 'locationId'))) {
+        log('articles：缺少 locationId 列，先建列');
+        if (!CHECK_ONLY) {
+          await prisma.$executeRawUnsafe(`ALTER TABLE articles ADD COLUMN IF NOT EXISTS "locationId" text NOT NULL DEFAULT ''`);
+        }
+      }
+    }
+
+    // ------------------------------------------------------------
     // 规则 3：users.username 重复（主键/唯一约束级别的老问题）
     //   username 一直是唯一键，正常不会重复；这里只做报告，不动数据。
     // ------------------------------------------------------------

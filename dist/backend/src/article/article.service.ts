@@ -19,6 +19,8 @@ import { prisma } from '../common/prisma';
 import { appLog } from '../common/app-log';
 import { findOrCreateTag, tagScope } from '../common/tags';
 import { findOrCreateMarker } from '../common/markers';
+/* v1.4.1.4：位置字典（待办编辑区标题栏「位置」）；v1.4.1.5 起按来源类型分家 */
+import { attachLocationNames, findOrCreateLocation, LOCATION_TYPE } from '../common/locations';
 import { safeParse, normalizeTagNames, MAX_TAGS_PER_NOTE } from '../notes/notes.util';
 import {
   MAX_ARTICLE_EXCERPT,
@@ -439,6 +441,8 @@ export class ArticleService {
       ? row.tabs
       : // 兜底：历史脏数据没有页签时给一个空页签，前端不必处理「零页签」这种边角
         [{ id: '', title: '正文', content: String(row.content || ''), sort: 0, todoTotal: 0, todoDone: 0, wordCount: 0 }];
+    /* v1.4.1.4：位置名称（locations 字典） */
+    await attachLocationNames([row as any]);
     return {
       article: {
         id: String(row.id),
@@ -466,6 +470,8 @@ export class ArticleService {
         weather: String((row as { weather?: string }).weather || ''),
         weatherName: String((row as { weatherName?: string }).weatherName || ''),
         markerName: String((row as { markers?: { marker?: { name?: string } }[] }).markers?.[0]?.marker?.name || ''),
+        /* v1.4.1.4：位置名称（待办编辑区标题栏「位置」；locations 字典） */
+        location: String((row as { placeName?: string }).placeName || ''),
         /* v1.4.1.1：待办截止时间（0 = 未设） */
         dueAt: timeOf(row.dueAt),
         createdAt: timeOf(row.createdAt),
@@ -574,6 +580,8 @@ export class ArticleService {
       weather?: unknown;
       weatherName?: unknown;
       markerName?: unknown;
+      /* v1.4.1.4：位置名称（待办编辑区；空串 = 清空，不传 = 保持原值） */
+      location?: unknown;
       /* v1.4.1.1：截止时间（时间戳；0 / null = 清除） */
       dueAt?: unknown;
     },
@@ -604,6 +612,14 @@ export class ArticleService {
     if (input.moodName !== undefined) data.moodName = String(input.moodName ?? '').slice(0, 60);
     if (input.weather !== undefined) data.weather = String(input.weather ?? '').slice(0, 40);
     if (input.weatherName !== undefined) data.weatherName = String(input.weatherName ?? '').slice(0, 60);
+    /* v1.4.1.4：位置 —— 只存 locationId，名称进 locations 字典（与笔记同一套规则） */
+    if (input.location !== undefined) {
+      const name = String(input.location ?? '').trim().slice(0, 80);
+      /* v1.4.1.5：字典按来源类型分家 —— 文章记 article、待办记 todo */
+      const locType = String(row.type) === 'todo' ? LOCATION_TYPE.todo : LOCATION_TYPE.article;
+      const loc = name ? await findOrCreateLocation(name, instanceId, viewer, locType) : null;
+      data.locationId = loc ? loc.id : '';
+    }
     /* v1.4.1.1：截止时间 —— 0 / 空 / 非法值一律按「不设截止」写 null */
     if (input.dueAt !== undefined) {
       const ts = Number(input.dueAt);

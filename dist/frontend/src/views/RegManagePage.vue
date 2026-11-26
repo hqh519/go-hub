@@ -516,7 +516,7 @@
         </section>
 
         <!-- 编辑条目 -->
-        <el-dialog v-model="itemEditVisible" :title="$t('reg.editItem')" width="420px" append-to-body>
+        <el-dialog v-model="itemEditVisible" :title="$t('reg.editItem')" width="560px" append-to-body>
             <div class="reg-item-form">
                 <div class="reg-item-field">
                     <span>{{ $t('reg.itemName') }}</span>
@@ -546,6 +546,33 @@
                         maxlength="500"
                         :autosize="{ minRows: 3, maxRows: 5 }"
                     />
+                </div>
+
+                <!--
+                    v1.4.1.4（需求）：条件判断的根源在这里 ——
+                    登记表单里一旦条目定过条件就整段锁定，只能在「编辑条目」里增 / 改 / 删。
+                -->
+                <div class="reg-item-field reg-item-cond">
+                    <span class="reg-item-cond-head">
+                        <em>{{ $t('reg.condTitle') }}</em>
+                        <button type="button" class="reg-cond-add" @click="addItemCondition">
+                            <font-awesome-icon icon="plus" />{{ $t('reg.condAdd') }}
+                        </button>
+                    </span>
+                    <p class="reg-item-cond-hint">{{ $t('reg.condItemHint') }}</p>
+                    <div v-if="!itemForm.conditions.length" class="reg-item-cond-empty">{{ $t('reg.condEmpty') }}</div>
+                    <div v-else class="reg-item-cond-list">
+                        <div v-for="(c, ci) in itemForm.conditions" :key="`ic-${ci}`" class="reg-item-cond-row">
+                            <el-select v-model="c.op" size="small">
+                                <el-option v-for="op in conditionOps" :key="`iop-${op}`" :label="opLabel(op)" :value="op" />
+                            </el-select>
+                            <el-input v-model="c.value" size="small" inputmode="decimal" @keydown.enter.prevent />
+                            <el-input v-model="c.result" size="small" maxlength="40" :placeholder="$t('reg.condResultPh')" @keydown.enter.prevent />
+                            <button type="button" class="reg-cond-del" :title="$t('common.delete')" @click="removeItemCondition(ci)">
+                                <font-awesome-icon icon="times" />
+                            </button>
+                        </div>
+                    </div>
                 </div>
             </div>
             <p class="reg-item-tip">{{ $t('reg.itemEditTip') }}</p>
@@ -600,6 +627,9 @@ ChartJS.register(
  * 让后三条自定义图例在浅色背景上也有明确的区分度。
  */
 const REG_CHART_COLORS = ['#409eff', '#67c23a', '#FF33CC', '#cc6600', '#808080', '#990066', '#f97316', '#909399'];
+
+/** v1.4.1.4：条目条件判断的六种比较（与登记表单 / 后端 REG_CONDITION_OPS 同一套） */
+const CONDITION_OPS = ['>', '>=', '=', '<=', '<', '!='];
 
 const emptyLegend = () => ({
     trackerId: '',
@@ -671,7 +701,9 @@ export default {
             /* 条目管理 */
             itemEditVisible: false,
             itemSaving: false,
-            itemForm: { id: '', name: '', valueType: 'flow', unit: '', portion: '', desc: '' },
+            itemForm: { id: '', name: '', valueType: 'flow', unit: '', portion: '', desc: '', conditions: [] },
+            /* v1.4.1.4：条件判断的运算符候选 */
+            conditionOps: CONDITION_OPS,
             itemMergeVisible: false,
             itemMerging: false,
             mergeTarget: { id: '', name: '' },
@@ -1466,8 +1498,31 @@ export default {
                 portion: t.portion || '',
                 /* v1.4.1.2：条目描述 */
                 desc: t.desc || '',
+                /* v1.4.1.4：条件判断（后端 listTrackers 已解析成数组） */
+                conditions: (Array.isArray(t.conditions) ? t.conditions : []).map((c) => ({
+                    op: CONDITION_OPS.includes(String(c.op)) ? String(c.op) : '>',
+                    value: c.value === 0 || c.value ? String(c.value) : '',
+                    result: String(c.result || ''),
+                })),
             };
             this.itemEditVisible = true;
+        },
+        /* v1.4.1.4：条目条件判断 —— 增 / 删（改直接在行内输入框） */
+        addItemCondition() {
+            if (this.itemForm.conditions.length >= 20) {
+                this.$message.warning(this.$t('reg.condMax'));
+                return;
+            }
+            this.itemForm.conditions.push({ op: '>', value: '', result: '' });
+        },
+        removeItemCondition(i) {
+            this.itemForm.conditions.splice(i, 1);
+        },
+        /** 运算符展示名：等于 / 不等于给中文，符号类直接用符号 */
+        opLabel(op) {
+            if (op === '=') return this.$t('reg.opEq');
+            if (op === '!=') return this.$t('reg.opNe');
+            return op;
         },
         async saveItem() {
             const name = String(this.itemForm.name || '').trim();
@@ -1487,6 +1542,15 @@ export default {
                         portion: String(this.itemForm.portion || '').trim(),
                         /* v1.4.1.2：描述随条目一起保存（空串 = 清空） */
                         desc: String(this.itemForm.desc || '').trim(),
+                        /*
+                         * v1.4.1.4：条件判断全量覆盖 —— 空数组 = 清空条件
+                         * （后端 normConditions 会丢掉没有结果的空行）。
+                         */
+                        conditions: (this.itemForm.conditions || []).map((c) => ({
+                            op: CONDITION_OPS.includes(String(c.op)) ? String(c.op) : '>',
+                            value: Number(String(c.value === undefined || c.value === null ? '' : c.value).replace(/[,\s]/g, '')) || 0,
+                            result: String(c.result || '').trim(),
+                        })),
                     }),
                 });
                 const data = await res.json().catch(() => ({}));
@@ -2228,6 +2292,78 @@ export default {
 .reg-item-tip.is-muted {
     margin-top: 4px;
     color: var(--el-text-color-placeholder);
+}
+
+/* v1.4.1.4：编辑条目里的「条件判断」区块 */
+.reg-item-cond {
+    padding-top: 8px;
+    border-top: 1px solid var(--el-border-color-lighter);
+}
+.reg-item-cond-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-style: normal;
+}
+.reg-item-cond-head em {
+    font-style: normal;
+    font-weight: 600;
+    color: var(--el-text-color-primary);
+}
+.reg-cond-add {
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 22px;
+    padding: 0 9px;
+    border: 1px solid var(--el-border-color);
+    border-radius: 999px;
+    background: transparent;
+    color: var(--el-text-color-regular);
+    font-family: inherit;
+    font-size: 12px;
+    cursor: pointer;
+}
+.reg-cond-add:hover {
+    border-color: var(--el-color-primary);
+    color: var(--el-color-primary);
+}
+.reg-item-cond-hint {
+    margin: 0;
+    font-size: 11px;
+    line-height: 16px;
+    color: var(--el-text-color-placeholder);
+}
+.reg-item-cond-empty {
+    padding: 4px 0;
+    font-size: 12px;
+    color: var(--el-text-color-placeholder);
+}
+.reg-item-cond-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+.reg-item-cond-row {
+    display: grid;
+    grid-template-columns: 88px minmax(0, 1fr) minmax(0, 1.3fr) 26px;
+    align-items: center;
+    gap: 6px;
+}
+.reg-cond-del {
+    width: 24px;
+    height: 24px;
+    border: none;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--el-text-color-placeholder);
+    font-size: 12px;
+    cursor: pointer;
+}
+.reg-cond-del:hover {
+    background: var(--el-color-danger-light-9);
+    color: var(--el-color-danger);
 }
 
 .reg-cards {

@@ -12,6 +12,7 @@ const prisma_1 = require("../common/prisma");
 const app_log_1 = require("../common/app-log");
 const tags_1 = require("../common/tags");
 const markers_1 = require("../common/markers");
+const locations_1 = require("../common/locations");
 const notes_util_1 = require("../notes/notes.util");
 const article_util_1 = require("./article.util");
 function asInt(v, d = 0) {
@@ -335,6 +336,7 @@ let ArticleService = class ArticleService {
             ? row.tabs
             :
                 [{ id: '', title: '正文', content: String(row.content || ''), sort: 0, todoTotal: 0, todoDone: 0, wordCount: 0 }];
+        await (0, locations_1.attachLocationNames)([row]);
         return {
             article: {
                 id: String(row.id),
@@ -361,6 +363,7 @@ let ArticleService = class ArticleService {
                 weather: String(row.weather || ''),
                 weatherName: String(row.weatherName || ''),
                 markerName: String(row.markers?.[0]?.marker?.name || ''),
+                location: String(row.placeName || ''),
                 dueAt: timeOf(row.dueAt),
                 createdAt: timeOf(row.createdAt),
                 updatedAt: timeOf(row.updatedAt),
@@ -460,6 +463,12 @@ let ArticleService = class ArticleService {
             data.weather = String(input.weather ?? '').slice(0, 40);
         if (input.weatherName !== undefined)
             data.weatherName = String(input.weatherName ?? '').slice(0, 60);
+        if (input.location !== undefined) {
+            const name = String(input.location ?? '').trim().slice(0, 80);
+            const locType = String(row.type) === 'todo' ? locations_1.LOCATION_TYPE.todo : locations_1.LOCATION_TYPE.article;
+            const loc = name ? await (0, locations_1.findOrCreateLocation)(name, instanceId, viewer, locType) : null;
+            data.locationId = loc ? loc.id : '';
+        }
         if (input.dueAt !== undefined) {
             const ts = Number(input.dueAt);
             data.dueAt = Number.isFinite(ts) && ts > 0 ? new Date(ts) : null;

@@ -15,6 +15,7 @@ const prisma_1 = require("../common/prisma");
 const app_log_1 = require("../common/app-log");
 const tags_1 = require("../common/tags");
 const markers_1 = require("../common/markers");
+const locations_1 = require("../common/locations");
 const file_share_stats_1 = require("../common/file-share-stats");
 const file_view_1 = require("../common/file-view");
 const file_filter_1 = require("../common/file-filter");
@@ -158,9 +159,10 @@ let NotesService = class NotesService {
             take: exports.LIST_COMMENT_MAX,
         });
         const commentCount = await prisma_1.prisma.noteComment.count({ where: { noteId: row.id } });
+        await (0, locations_1.attachLocationNames)([row]);
         return this.shape(row, assets, commentRows, commentCount, viewer);
     }
-    buildWhere(input) {
+    buildWhere(input, locIds = []) {
         const square = String(input.scope || '').toLowerCase() === 'square';
         const where = square
             ? {}
@@ -192,12 +194,13 @@ let NotesService = class NotesService {
         }
         if (parsed.keyword) {
             const kw = { contains: parsed.keyword, mode: 'insensitive' };
+            const byLoc = locIds.length ? [{ locationId: { in: locIds } }] : [];
             const byScope = {
                 title: [{ moment: { title: kw } }],
                 content: [{ content: kw }],
                 tag: [{ tags: { some: { tag: { name: kw } } } }],
                 other: [
-                    { moment: { location: kw } },
+                    ...byLoc,
                     { moment: { moodName: kw } },
                     { moment: { weatherName: kw } },
                     { author: kw },
@@ -208,7 +211,7 @@ let NotesService = class NotesService {
                     { metas: kw },
                     { moment: { title: kw } },
                     { tags: { some: { tag: { name: kw } } } },
-                    { moment: { location: kw } },
+                    ...byLoc,
                     { moment: { moodName: kw } },
                     { moment: { weatherName: kw } },
                     { author: kw },
@@ -244,7 +247,12 @@ let NotesService = class NotesService {
         return where;
     }
     async list(input) {
-        const where = this.buildWhere(input);
+        const rawSearch = String(input.search || '').trim();
+        const kwOnly = rawSearch ? parseNoteSearch(rawSearch).keyword : '';
+        const locIds = kwOnly
+            ? await (0, locations_1.locationIdsByKeyword)(kwOnly, String(input.instanceId || ''), String(input.viewer || ''))
+            : [];
+        const where = this.buildWhere(input, locIds);
         const page = Math.max(1, Math.floor(Number(input.page) || 1));
         const pageSize = Math.min(100, Math.max(1, Math.floor(Number(input.pageSize) || 20)));
         const sortKey = SORTABLE[String(input.sort || '')] || 'publishedAt';
@@ -273,12 +281,14 @@ let NotesService = class NotesService {
                     publishedAt: true,
                     createdAt: true,
                     updatedAt: true,
+                    locationId: true,
                     moment: true,
                     assets: { orderBy: { sort: 'asc' } },
                     tags: { include: { tag: true } },
                 },
             }),
         ]);
+        await (0, locations_1.attachLocationNames)(rows);
         const needContent = rows.filter((r) => r.kind !== 'memo').map((r) => String(r.id));
         const contentMap = new Map();
         if (needContent.length) {
@@ -382,7 +392,7 @@ let NotesService = class NotesService {
                     mood: row.moment.mood || '',
                     weatherName: row.moment.weatherName || '',
                     moodName: row.moment.moodName || '',
-                    location: row.moment.location || '',
+                    location: String(row.placeName || ''),
                     markerName: row.moment.markerName || '',
                 }
                 : null,
@@ -460,6 +470,9 @@ let NotesService = class NotesService {
             : 'private';
         const visibilityUsers = normalizeVisibilityUsers(input.visibilityUsers);
         const visibilityMode = normalizeVisibilityMode(input.visibilityMode, visibility);
+        const locationRow = String(input.location || '').trim()
+            ? await (0, locations_1.findOrCreateLocation)(String(input.location).slice(0, 80), instanceId, viewer, locations_1.LOCATION_TYPE.moment)
+            : null;
         const now = new Date();
         try {
             const created = await prisma_1.prisma.note.create({
@@ -475,6 +488,7 @@ let NotesService = class NotesService {
                     instanceId,
                     publishedAt: now,
                     firstPublishedAt: now,
+                    locationId: locationRow ? locationRow.id : '',
                     moment: {
                         create: {
                             title: String(input.title || '').trim().slice(0, 80),
@@ -485,7 +499,6 @@ let NotesService = class NotesService {
                             weather: String(input.weather || '').slice(0, 32),
                             moodName: String(input.moodName || '').slice(0, 32),
                             weatherName: String(input.weatherName || '').slice(0, 32),
-                            location: String(input.location || '').slice(0, 80),
                             markerName,
                         },
                     },
@@ -580,12 +593,23 @@ let NotesService = class NotesService {
                 return { error: '发布时间超出允许范围（不能早于 1970 年，也不能晚于明天）' };
             publishedAt = d;
         }
+        let nextLocationId;
+        if (input.location !== undefined) {
+            const name = String(input.location || '').trim().slice(0, 80);
+            if (!name)
+                nextLocationId = '';
+            else {
+                const loc = await (0, locations_1.findOrCreateLocation)(name, instanceId, viewer, locations_1.LOCATION_TYPE.moment);
+                nextLocationId = loc ? loc.id : '';
+            }
+        }
         try {
             await prisma_1.prisma.note.update({
                 where: { id: existing.id },
                 data: {
                     content,
                     visibility,
+                    ...(nextLocationId === undefined ? {} : { locationId: nextLocationId }),
                     ...(visibilityUsers ? { visibilityUsers: JSON.stringify(visibilityUsers) } : {}),
                     ...(visibilityMode !== null ? { visibilityMode } : {}),
                     ...(publishedAt ? { publishedAt } : {}),
@@ -602,7 +626,6 @@ let NotesService = class NotesService {
                                 weather: String(input.weather || '').slice(0, 32),
                                 moodName: String(input.moodName || '').slice(0, 32),
                                 weatherName: String(input.weatherName || '').slice(0, 32),
-                                location: String(input.location || '').slice(0, 80),
                                 markerName: String(input.markerName || '').trim().slice(0, 120),
                             },
                             update: {
@@ -614,7 +637,6 @@ let NotesService = class NotesService {
                                 ...(input.weather === undefined ? {} : { weather: String(input.weather).slice(0, 32) }),
                                 ...(input.moodName === undefined ? {} : { moodName: String(input.moodName).slice(0, 32) }),
                                 ...(input.weatherName === undefined ? {} : { weatherName: String(input.weatherName).slice(0, 32) }),
-                                ...(input.location === undefined ? {} : { location: String(input.location).slice(0, 80) }),
                                 ...(input.markerName === undefined ? {} : { markerName: String(input.markerName || '').trim().slice(0, 120) }),
                             },
                         },
@@ -863,40 +885,8 @@ let NotesService = class NotesService {
         });
         return rows.map((u) => ({ username: u.username, nickname: u.nickname || u.username }));
     }
-    async pickLocations(viewer, instanceId, q) {
-        const me = String(viewer || '');
-        if (!me)
-            return [];
-        const keyword = String(q || '').trim();
-        const rows = await prisma_1.prisma.noteMoment.findMany({
-            where: {
-                location: keyword ? { contains: keyword, mode: 'insensitive' } : { not: '' },
-                note: {
-                    kind: 'moment',
-                    status: { not: 'deleted' },
-                    author: me,
-                    instanceId: String(instanceId || ''),
-                },
-            },
-            select: { location: true, note: { select: { publishedAt: true, createdAt: true } } },
-            orderBy: [{ note: { publishedAt: 'desc' } }, { note: { createdAt: 'desc' } }],
-            take: 200,
-        });
-        const seen = new Set();
-        const out = [];
-        for (const r of rows) {
-            const v = String(r.location || '').trim();
-            if (!v)
-                continue;
-            const key = v.toLowerCase();
-            if (seen.has(key))
-                continue;
-            seen.add(key);
-            out.push(v);
-            if (out.length >= 20)
-                break;
-        }
-        return out;
+    async pickLocations(viewer, instanceId, q, type = '') {
+        return (0, locations_1.pickLocationNames)(instanceId, viewer, q, type);
     }
     async pickFiles(input) {
         const page = Math.max(1, Math.floor(Number(input.page) || 1));

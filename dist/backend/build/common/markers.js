@@ -1,12 +1,13 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.MARKER_TYPE_MOMENT = void 0;
+exports.MARKER_TYPE_REGISTER = exports.MARKER_TYPE_MOMENT = void 0;
 exports.markerTypeOfKind = markerTypeOfKind;
 exports.markerScope = markerScope;
 exports.findOrCreateMarker = findOrCreateMarker;
 exports.markerCandidates = markerCandidates;
 const prisma_1 = require("./prisma");
 exports.MARKER_TYPE_MOMENT = 'moment';
+exports.MARKER_TYPE_REGISTER = 'register';
 function markerTypeOfKind(kind) {
     const k = String(kind || '').trim();
     return k || exports.MARKER_TYPE_MOMENT;

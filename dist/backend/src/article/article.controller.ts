@@ -195,6 +195,8 @@ export class ArticleController {
       weather: body.weather,
       weatherName: body.weatherName,
       markerName: body.markerName,
+      /* v1.4.1.4：位置（待办编辑区标题栏，locations 字典） */
+      location: body.location,
       // v1.4.1.1：待办截止时间（时间戳；0 / null = 清除）
       dueAt: body.dueAt,
     });

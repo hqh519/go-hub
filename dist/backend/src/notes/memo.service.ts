@@ -20,6 +20,8 @@ import { appLog } from '../common/app-log';
 import { safeParse, normalizeTagNames } from './notes.util';
 import { findOrCreateTag } from '../common/tags';
 import { findOrCreateMarker } from '../common/markers';
+/* v1.4.1.4：位置字典（记事标题栏「位置」与瞬间 / 登记 / 待办共用）；v1.4.1.5 起区来源类型 */
+import { findOrCreateLocation, LOCATION_TYPE } from '../common/locations';
 import { countMemoChars, countMemoWords, excerptOf, titleFromContent, withBlockIds } from './memo.util';
 import { parseBlocks, parseLinks } from './memo-block.util';
 
@@ -1408,6 +1410,17 @@ export class MemoService {
     } catch (e) {
       markerName = '';
     }
+    /* v1.4.1.4：位置名称（notes.locationId → locations 字典） */
+    let locationName = '';
+    try {
+      const lid = String((row as any).locationId || '');
+      if (lid) {
+        const loc = await prisma.location.findUnique({ where: { id: lid }, select: { name: true } });
+        locationName = String(loc?.name || '');
+      }
+    } catch (e) {
+      locationName = '';
+    }
     return {
       id: row.id,
       title: String(row.title || ''),
@@ -1426,6 +1439,8 @@ export class MemoService {
       weatherName: String((row as any).weatherName || ''),
       // v1.4.1.1：标记名称（空 = 未设置）
       markerName,
+      /* v1.4.1.4：位置名称（空 = 未设置） */
+      location: locationName,
       version: asInt(row.version, 1),
       status: String(row.status || ''),
       createdAt: timeOf(row.createdAt),
@@ -1533,6 +1548,8 @@ export class MemoService {
       title?: unknown; content?: unknown; folderId?: unknown; version?: unknown;
       mood?: unknown; moodName?: unknown; weather?: unknown; weatherName?: unknown;
       markerName?: unknown;
+      /** v1.4.1.4：位置名称（空串 = 清空；不传 = 保持原值） */
+      location?: unknown;
     },
   ) {
     const row = await prisma.note.findFirst({
@@ -1575,6 +1592,15 @@ export class MemoService {
     if (input.moodName !== undefined) data.moodName = String(input.moodName ?? '').slice(0, 60);
     if (input.weather !== undefined) data.weather = String(input.weather ?? '').slice(0, 40);
     if (input.weatherName !== undefined) data.weatherName = String(input.weatherName ?? '').slice(0, 60);
+    /*
+     * v1.4.1.4：位置（与心情 / 天气同一套「传了才改」的规则）。
+     * 名称 → locations 字典；空串代表清空，不传（编辑器普通自动保存）则保持原值。
+     */
+    if (input.location !== undefined) {
+      const name = String(input.location ?? '').trim().slice(0, 80);
+      const loc = name ? await findOrCreateLocation(name, instanceId, viewer, LOCATION_TYPE.note) : null;
+      data.locationId = loc ? loc.id : '';
+    }
     if (input.folderId !== undefined) {
       const folderId = String(input.folderId ?? '');
       if (folderId) {

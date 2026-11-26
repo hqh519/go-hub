@@ -14,6 +14,7 @@ const app_log_1 = require("../common/app-log");
 const notes_util_1 = require("./notes.util");
 const tags_1 = require("../common/tags");
 const markers_1 = require("../common/markers");
+const locations_1 = require("../common/locations");
 const memo_util_1 = require("./memo.util");
 const memo_block_util_1 = require("./memo-block.util");
 const SYSTEM_ROOT_TITLES = ['笔记', '日记', '札记', '灵感', '模板'];
@@ -1103,6 +1104,17 @@ let MemoService = MemoService_1 = class MemoService {
         catch (e) {
             markerName = '';
         }
+        let locationName = '';
+        try {
+            const lid = String(row.locationId || '');
+            if (lid) {
+                const loc = await prisma_1.prisma.location.findUnique({ where: { id: lid }, select: { name: true } });
+                locationName = String(loc?.name || '');
+            }
+        }
+        catch (e) {
+            locationName = '';
+        }
         return {
             id: row.id,
             title: String(row.title || ''),
@@ -1118,6 +1130,7 @@ let MemoService = MemoService_1 = class MemoService {
             weather: String(row.weather || ''),
             weatherName: String(row.weatherName || ''),
             markerName,
+            location: locationName,
             version: asInt(row.version, 1),
             status: String(row.status || ''),
             createdAt: timeOf(row.createdAt),
@@ -1225,6 +1238,11 @@ let MemoService = MemoService_1 = class MemoService {
             data.weather = String(input.weather ?? '').slice(0, 40);
         if (input.weatherName !== undefined)
             data.weatherName = String(input.weatherName ?? '').slice(0, 60);
+        if (input.location !== undefined) {
+            const name = String(input.location ?? '').trim().slice(0, 80);
+            const loc = name ? await (0, locations_1.findOrCreateLocation)(name, instanceId, viewer, locations_1.LOCATION_TYPE.note) : null;
+            data.locationId = loc ? loc.id : '';
+        }
         if (input.folderId !== undefined) {
             const folderId = String(input.folderId ?? '');
             if (folderId) {

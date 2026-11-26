@@ -38,6 +38,8 @@ import { MemoService } from './notes/memo.service';
 // v1.4.0 文章板块（文章 / 待办 / 导航共用一张表）—— /api/article
 import { ArticleController } from './article/article.controller';
 import { ArticleService } from './article/article.service';
+// v1.4.1.4：位置字典（全站共用，/api/locations）
+import { LocationsController } from './locations/locations.controller';
 
 @Module({
   imports: [InstancesModule, SharesModule],
@@ -69,6 +71,8 @@ import { ArticleService } from './article/article.service';
     MemoController,
     // v1.4.0：文章板块（/api/article）
     ArticleController,
+    // v1.4.1.4：位置字典候选（/api/locations）
+    LocationsController,
   ],
   providers: [
     SettingsService,

@@ -1,6 +1,14 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { prisma } from '../common/prisma';
 import { TAG_TYPE_REGISTER, findOrCreateTag, tagScope } from '../common/tags';
+import {
+  attachLocationNames,
+  findLocationIds,
+  findOrCreateLocation,
+  locationIdsByKeyword,
+  LOCATION_TYPE,
+} from '../common/locations';
+import { MARKER_TYPE_REGISTER, findOrCreateMarker } from '../common/markers';
 import { fileUrlOf, mediaKindOfMime } from '../notes/notes.util';
 
 /**
@@ -238,6 +246,12 @@ export interface RegEntryInput {
   subjectName?: string;
   relatedName?: string;
   placeName?: string;
+  /**
+   * v1.4.1.4：本条登记的「标记」名称（markers 表，type='register'）。
+   * 注意与下面的 `markerName` 区分 —— 那个是 v1.3.5.7 之前「条目即标记」的旧名，
+   * 现在只作 trackerName 的兼容别名。
+   */
+  marker?: string;
   amount?: number | string;
   /** v1.3.5.8：份量（原「数量」，留空按 1 提交） */
   quantity?: number | string;
@@ -284,6 +298,29 @@ export class RegService {
     });
   }
 
+  /**
+   * v1.4.1.4：把标记名写进 markers 主表并重建关联（一条登记只能有一个标记）。
+   * 与标签同一套「全量覆盖」语义：空名称 = 清空。
+   */
+  async syncEntryMarker(entryId: string, name: string, instanceId: string, owner: string) {
+    const n = String(name || '').trim().slice(0, 120);
+    const marker = n ? await findOrCreateMarker(n, instanceId, owner, MARKER_TYPE_REGISTER) : null;
+    await prisma.regEntryMarker.deleteMany({ where: { entryId } });
+    if (!marker) return;
+    await prisma.regEntryMarker.create({ data: { entryId, markerId: marker.id } }).catch(() => undefined);
+  }
+
+  /** 当前账户下已存在的登记标记（用于候选） */
+  async listMarkerNames(instanceId: string, owner: string) {
+    const rows = await prisma.marker.findMany({
+      where: { instanceId: String(instanceId || ''), type: MARKER_TYPE_REGISTER, scope: String(owner || '') },
+      select: { name: true },
+      orderBy: { createdAt: 'desc' },
+      take: 200,
+    });
+    return rows.map((r) => r.name).filter(Boolean);
+  }
+
   /** 当前账户下已存在的登记标签（主表口径，用于候选） */
   async listTagNames(instanceId: string, owner: string) {
     const rows = await prisma.tag.findMany({
@@ -310,6 +347,8 @@ export class RegService {
     const map = new Map(counts.map((c) => [c.trackerId, c._count._all]));
     return rows.map((r) => ({
       ...r,
+      /* v1.4.1.4：条件判断解析成数组给前端（登记表单要按它锁定条件区块） */
+      conditions: parseConditions((r as any).conditions),
       count: map.get(r.id) || 0,
       createdAt: r.createdAt.getTime(),
       updatedAt: r.updatedAt.getTime(),
@@ -342,6 +381,15 @@ export class RegService {
        */
       const descIn = text(input.trackerDesc, 500);
       if (descIn && !String(existed.desc || '').trim()) patch.desc = descIn;
+      /*
+       * v1.4.1.4：条目第一次定义「条件判断」时，把它写到条目上 ——
+       * 之后同一条目再登记，条件区块就锁定不可改，只能去条目管理里改。
+       * 已有条件时不覆盖（表单里本来就是锁定态）。
+       */
+      if (input.conditions !== undefined && !parseConditions((existed as any).conditions).length) {
+        const rules = normConditions(input.conditions);
+        if (rules.length) patch.conditions = JSON.stringify(rules);
+      }
       if (Object.keys(patch).length) {
         const row = await prisma.regTracker.update({ where: { id: existed.id }, data: patch });
         return { row, locked: true };
@@ -362,6 +410,8 @@ export class RegService {
         precision: Math.max(0, Math.min(6, Math.round(num(input.precision, 2)))),
         /* v1.4.1.2：新建条目时把表单里的「描述」一起落库 */
         desc: text(input.trackerDesc, 500),
+        /* v1.4.1.4：新建条目时，表单里写的条件判断就是条目的条件定义 */
+        conditions: JSON.stringify(normConditions(input.conditions)),
       },
     });
     return { row, locked: false };
@@ -379,6 +429,8 @@ export class RegService {
     input: {
       name?: string; valueType?: string; unit?: string; portion?: string;
       scene?: string; note?: string; precision?: number; desc?: string;
+      /** v1.4.1.4：条目的条件判断（条目管理里改，改完影响之后所有登记） */
+      conditions?: RegCondition[] | string;
     },
     owner: string,
   ) {
@@ -409,10 +461,12 @@ export class RegService {
         ...(input.note === undefined ? {} : { note: String(input.note).slice(0, 200) }),
         /* v1.4.1.2：条目描述（登记设置 → 条目编辑里改） */
         ...(input.desc === undefined ? {} : { desc: String(input.desc).trim().slice(0, 500) }),
+        /* v1.4.1.4：条件判断（条目编辑里增删改；空数组 = 清空，之后的登记恢复可编辑） */
+        ...(input.conditions === undefined ? {} : { conditions: JSON.stringify(normConditions(input.conditions)) }),
         ...(input.precision === undefined ? {} : { precision: Math.max(0, Math.min(6, Math.round(num(input.precision, 2)))) }),
       },
     });
-    return { id: row.id, name: row.name, unit: row.unit, portion: row.portion, valueType: row.valueType, desc: row.desc };
+    return { id: row.id, name: row.name, unit: row.unit, portion: row.portion, valueType: row.valueType, desc: row.desc, conditions: parseConditions((row as any).conditions) };
   }
 
   /**
@@ -490,11 +544,13 @@ export class RegService {
     if (from || to) where.occurredAt = { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) };
     const kw = String(q.keyword || '').trim();
     if (kw) {
+      /* v1.4.1.4：地点已抽到 locations 字典，关键词先在字典里找 id 再匹配记录 */
+      const placeIds = await locationIdsByKeyword(kw, String(q.instanceId || ''), String(q.owner || ''));
       where.OR = [
         { title: { contains: kw } },
         { event: { contains: kw } },
         { tracker: { name: { contains: kw } } },
-        { placeName: { contains: kw } },
+        ...(placeIds.length ? [{ locationId: { in: placeIds } }] : []),
         { subjectName: { contains: kw } },
       ];
     }
@@ -505,12 +561,15 @@ export class RegService {
         include: {
           tracker: { select: { id: true, name: true, valueType: true, unit: true, portion: true } },
           tagLinks: { select: { tag: { select: { name: true } } } },
+          markers: { select: { marker: { select: { name: true } } } },
         },
         orderBy: [{ occurredAt: 'desc' }, { createdAt: 'desc' }],
         skip: (page - 1) * pageSize,
         take: pageSize,
       }),
     ]);
+    /* v1.4.1.4：把 locationId 换回名称（下游的卡片 / 导出 / 筛选都读 placeName） */
+    await attachLocationNames(rows as any[]);
     /* v1.3.5.9：列表要直接显示附件缩略图 —— 一次把这一页用到的文件全查出来 */
     const views = await this.resolveAttachments(
       rows.flatMap((r) => parseArr(r.attachments)),
@@ -565,6 +624,8 @@ export class RegService {
 
   private entryView(r: any, views?: Map<string, RegAttachmentView>, prevs?: Map<string, any>) {
     const tracker = r.tracker || null;
+    /* v1.4.1.4：条目上的条件判断是 JSON 文本，给前端前先解析成数组（表单要按它锁定） */
+    if (tracker) (tracker as any).conditions = parseConditions((tracker as any).conditions);
     const tagLinks = Array.isArray(r.tagLinks) ? r.tagLinks : [];
     const ids = parseArr(r.attachments);
     const map = views || null;
@@ -592,10 +653,16 @@ export class RegService {
       attachments: ids,
       subGroups,
       conditions,
-      /** v1.4.1.3：本条登记的总数值（含子清单组；时长按天数） */
+      /** v1.4.1.3：本条登记的总数值（含子清单组；时长按条目单位取小时 / 天数） */
       total: Math.round(total * 10000) / 10000,
-      /** v1.4.1.3：时长的天数（非时长类型也算，前端按需用） */
+      /** v1.4.1.3：时长数值（单位见 durationUnit；非时长类型也算，前端按需用） */
       durationDays,
+      /** v1.4.1.4：时长单位 ——「小时」/「天」（非时长类型按条目单位原样给） */
+      durationUnit: String(tracker?.valueType || '') === 'duration'
+        ? (this.durationUnitOf(r) === 'hour' ? '小时' : '天')
+        : '',
+      /** v1.4.1.4：本条登记的标记名称（空 = 未设置） */
+      markerName: String((Array.isArray(r.markers) ? r.markers[0]?.marker?.name : '') || ''),
       /** v1.4.1.3：条件判断命中的结果（没有规则 / 没命中 → 空串） */
       verdict: verdictOf(total, conditions),
       /* 文件可能已被删掉：只回还活着的那几条，顺序按 attachments 原序 */
@@ -615,11 +682,13 @@ export class RegService {
     const row = await prisma.regEntry.findFirst({
       where: { id: String(id || ''), owner: String(owner || '') },
       include: {
-        tracker: { select: { id: true, name: true, valueType: true, unit: true, portion: true, desc: true } },
+        tracker: { select: { id: true, name: true, valueType: true, unit: true, portion: true, desc: true, conditions: true } },
         tagLinks: { select: { tag: { select: { name: true } } } },
+        markers: { select: { marker: { select: { name: true } } } },
       },
     });
     if (!row) return null;
+    await attachLocationNames([row as any]);
     const views = await this.resolveAttachments(parseArr(row.attachments));
     return this.entryView(row, views);
   }
@@ -694,6 +763,16 @@ export class RegService {
       ? Math.round(num(input.direction, 0))
       : 0;
     const signedAmount = direction === 1 ? Math.abs(amount) : (direction === -1 ? -Math.abs(amount) : amount);
+    /* v1.4.1.4：条目已有条件定义时以条目为准（表单里那个区块是锁定的） */
+    const trackerConds = parseConditions((row as any).conditions);
+    const effectiveConds = trackerConds.length ? trackerConds : normConditions(input.conditions);
+    /* v1.4.1.4：位置统一进 locations 字典（名称 → id），记录上只留 locationId */
+    const place = await findOrCreateLocation(
+      text(input.placeName, 80),
+      String(input.instanceId || ''),
+      owner,
+      LOCATION_TYPE.register,
+    );
 
     const created = await prisma.regEntry.create({
       data: {
@@ -707,13 +786,13 @@ export class RegService {
         dueAt: dateOf(input.dueAt),
         subjectName: text(input.subjectName, 40),
         relatedName: text(input.relatedName, 40),
-        placeName: text(input.placeName, 80),
+        locationId: place ? place.id : '',
         amount: signedAmount,
         quantity,
         direction,
         /* v1.4.1.3：子清单组 / 条件判断随记录一起落库（JSON 文本列） */
         subGroups: JSON.stringify(normSubGroups(input.subGroups)),
-        conditions: JSON.stringify(normConditions(input.conditions)),
+        conditions: JSON.stringify(effectiveConds),
         currency: REG_CURRENCIES.includes(String(input.currency || '')) ? String(input.currency || '') : '',
         attachments: JSON.stringify(Array.isArray(input.attachments) ? input.attachments.map(String).slice(0, 30) : []),
         docNoteId: String(input.docNoteId || ''),
@@ -726,6 +805,10 @@ export class RegService {
       String(input.instanceId || ''),
       owner,
     ).catch(() => undefined);
+    /* v1.4.1.4：标记（单选）—— markers 主表 + reg_entry_markers 关联 */
+    if (input.marker !== undefined) {
+      await this.syncEntryMarker(created.id, String(input.marker || ''), String(input.instanceId || ''), owner).catch(() => undefined);
+    }
     // 登记项最后使用时间前移，列表按「最近登记」排序更符合直觉
     await prisma.regTracker.update({ where: { id: row.id }, data: { updatedAt: new Date() } }).catch(() => undefined);
     return { id: created.id, trackerId: row.id, locked: 'locked' in tracker ? tracker.locked : false };
@@ -752,6 +835,27 @@ export class RegService {
     const signedAmount = direction === 1
       ? Math.abs(nextAmount)
       : (direction === -1 ? -Math.abs(nextAmount) : nextAmount);
+    /* v1.4.1.4：位置 —— 传了才改（空串 = 清空）；名称统一进 locations 字典 */
+    let nextLocationId: string | undefined;
+    if (input.placeName !== undefined) {
+      const name = text(input.placeName, 80);
+      if (!name) nextLocationId = '';
+      else {
+        const place = await findOrCreateLocation(
+          name,
+          String(input.instanceId || existed.instanceId || ''),
+          owner,
+          LOCATION_TYPE.register,
+        );
+        nextLocationId = place ? place.id : '';
+      }
+    }
+    /* v1.4.1.4：条目已有条件定义时以条目为准（表单里那个区块是锁定的） */
+    const condRow = await prisma.regTracker.findUnique({ where: { id: nextTrackerId }, select: { conditions: true } });
+    const trackerConds = parseConditions(condRow?.conditions);
+    const nextConds = trackerConds.length
+      ? trackerConds
+      : (input.conditions === undefined ? null : normConditions(input.conditions));
     const updated = await prisma.regEntry.update({
       where: { id: existed.id },
       data: {
@@ -763,7 +867,7 @@ export class RegService {
         ...(input.dueAt === undefined ? {} : { dueAt: dateOf(input.dueAt) }),
         ...(input.subjectName === undefined ? {} : { subjectName: text(input.subjectName, 40) }),
         ...(input.relatedName === undefined ? {} : { relatedName: text(input.relatedName, 40) }),
-        ...(input.placeName === undefined ? {} : { placeName: text(input.placeName, 80) }),
+        ...(nextLocationId === undefined ? {} : { locationId: nextLocationId }),
         ...(input.amount === undefined && input.direction === undefined ? {} : { amount: signedAmount }),
         ...(input.direction === undefined ? {} : { direction }),
         ...(input.quantity === undefined || input.quantity === ''
@@ -771,7 +875,7 @@ export class RegService {
           : { quantity: num(input.quantity, existed.quantity) }),
         /* v1.4.1.3：子清单组 / 条件判断（给定才覆盖，空数组 = 清空） */
         ...(input.subGroups === undefined ? {} : { subGroups: JSON.stringify(normSubGroups(input.subGroups)) }),
-        ...(input.conditions === undefined ? {} : { conditions: JSON.stringify(normConditions(input.conditions)) }),
+        ...(nextConds === null ? {} : { conditions: JSON.stringify(nextConds) }),
         ...(input.currency === undefined
           ? {}
           : { currency: REG_CURRENCIES.includes(String(input.currency)) ? String(input.currency) : existed.currency }),
@@ -783,6 +887,14 @@ export class RegService {
       await this.syncEntryTags(
         updated.id,
         Array.isArray(input.tags) ? input.tags.map(String) : [],
+        String(input.instanceId || existed.instanceId || ''),
+        owner,
+      ).catch(() => undefined);
+    }
+    if (input.marker !== undefined) {
+      await this.syncEntryMarker(
+        updated.id,
+        String(input.marker || ''),
         String(input.instanceId || existed.instanceId || ''),
         owner,
       ).catch(() => undefined);
@@ -829,6 +941,8 @@ export class RegService {
       },
       orderBy: [{ occurredAt: 'desc' }, { createdAt: 'desc' }],
     });
+    /* v1.4.1.4：位置名称从 locations 字典回填（列与顺序不变，表头「地点」随表单统一改称「位置」） */
+    await attachLocationNames(rows as any[]);
     const typeLabels: Record<string, string> = {
       stock: '存量', flow: '流水', count: '计数', duration: '时长', ratio: '比例', price: '单价',
     };
@@ -839,12 +953,12 @@ export class RegService {
       const p = (n: number) => String(n).padStart(2, '0');
       return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
     };
-    const heads = ['标题', '详情', '地点', '发生时间', '起始时间', '截止时间', '登记时间', '条目名称', '类型名称', '性质名称', '登记数值', '份量', '单位', '分母', '币种', '发生对象', '关联对象'];
+    const heads = ['标题', '详情', '位置', '发生时间', '起始时间', '截止时间', '登记时间', '条目名称', '类型名称', '性质名称', '登记数值', '份量', '单位', '分母', '币种', '发生对象', '关联对象'];
     const lines = [heads.map(c).join(',')];
     for (const r of rows) {
       const tk = (r as any).tracker || {};
       lines.push([
-        c(r.title), c(r.event), c(r.placeName), c(dt(r.occurredAt)), c(dt(r.startAt)), c(dt(r.dueAt)),
+        c(r.title), c(r.event), c((r as any).placeName), c(dt(r.occurredAt)), c(dt(r.startAt)), c(dt(r.dueAt)),
         c(dt(r.createdAt)), c(tk.name || ''), c(typeLabels[String(tk.valueType || '')] || String(tk.valueType || '')),
         c(dirLabels[Number(r.direction) || 0] || '无'), c(r.amount), c(r.quantity),
         c(tk.unit || ''), c(tk.portion || ''), c(r.currency), c(r.subjectName), c(r.relatedName),
@@ -885,6 +999,17 @@ export class RegService {
    * 结果统一换算成「天」（保留两位小数），后续统计与图表都按天运算。
    * v1.4.1.3：子清单组的数值也按天加到时长上（与前面「一起计算」的口径一致）。
    */
+  /**
+   * v1.4.1.4（需求）：时长条目的单位只允许「时」「天」——
+   *   · 单位「时」→ 截止 − 起始按**小时**算；
+   *   · 单位「天」（含老的其它写法）→ 按**天**算。
+   * 旧条目单位可能是空或「天」，一律当天处理，保证升级前后数值不变。
+   */
+  private durationUnitOf(r: any): 'hour' | 'day' {
+    const u = String(r?.tracker?.unit || '').trim();
+    return u === '时' || u === '小时' || u === 'h' || u === 'hour' || u === 'hours' ? 'hour' : 'day';
+  }
+
   private durationDaysOf(r: any): number {
     const subs = parseSubGroups(r.subGroups);
     const extra = subTotalOf(subs);
@@ -895,7 +1020,9 @@ export class RegService {
     const created = r?.createdAt ? new Date(r.createdAt).getTime() : NaN;
     const base = [start, occurred, created].find((t) => Number.isFinite(t));
     if (!Number.isFinite(base as number)) return Math.round(extra * 100) / 100;
-    return Math.round(((due - (base as number)) / 86400000 + extra) * 100) / 100;
+    /* v1.4.1.4：按条目单位换算 —— 「时」除以 3600000，「天」除以 86400000 */
+    const per = this.durationUnitOf(r) === 'hour' ? 3600000 : 86400000;
+    return Math.round(((due - (base as number)) / per + extra) * 100) / 100;
   }
 
   /**
@@ -965,7 +1092,15 @@ export class RegService {
     if (q.trackerId) defaultWhere.trackerId = String(q.trackerId);
     if (String(q.subjectName || '').trim()) defaultWhere.subjectName = String(q.subjectName).trim();
     if (String(q.relatedName || '').trim()) defaultWhere.relatedName = String(q.relatedName).trim();
-    if (String(q.placeName || '').trim()) defaultWhere.placeName = String(q.placeName).trim();
+    if (String(q.placeName || '').trim()) {
+      /*
+       * v1.4.1.4：地点抽到 locations 字典，这里先按名称换 id 再筛。
+       * v1.4.1.5：字典按来源类型分家，同名可能有多条 → 全取，用 in 命中，
+       * 免得只取第一条时漏掉别的模块建的同一地名。
+       */
+      const locIds = await findLocationIds(String(q.placeName).trim(), instanceId, String(q.owner || ''));
+      defaultWhere.locationId = locIds.length ? { in: locIds } : '__no_such_location__';
+    }
     const totalTags = (Array.isArray(q.tags) ? q.tags : String(q.tags || '').split(','))
       .map((t) => String(t || '').trim())
       .filter(Boolean)
@@ -999,6 +1134,9 @@ export class RegService {
         orderBy: { occurredAt: 'asc' },
       })
       : rows;
+    /* v1.4.1.4：地点名称批量回填（图例过滤 / 条件描述都读 placeName） */
+    await attachLocationNames(rows as any[]);
+    if (chartRows !== rows) await attachLocationNames(chartRows as any[]);
 
     /* ── 卡片（默认项口径，跟纵轴） ── */
     let total = 0;
@@ -1013,6 +1151,8 @@ export class RegService {
     const values: number[] = [];
     /* 单位是否混用：混用时卡片不再挂一个会误导人的单位 */
     const unitKeys = new Set<string>();
+    /* v1.4.1.4：时长统计的单位（时 / 天）—— 混用时不挂单位 */
+    const durUnits = new Set<string>();
     for (const r of rows) {
       const m = durationMode ? this.durationDaysOf(r) : this.metricOf(r, axisY);
       /* 旧图表（圆环 / 条形 / 雷达）一直用「数值」口径，与纵轴选择无关 —— 保持原样 */
@@ -1042,6 +1182,7 @@ export class RegService {
       values.push(v);
       const tk = (r as any).tracker || {};
       unitKeys.add(`${tk.unit || ''}|${tk.portion || ''}`);
+      if (durationMode) durUnits.add(this.durationUnitOf(r) === 'hour' ? '小时' : '天');
     }
     const series = Array.from(buckets.values()).sort((a, b) => a.key.localeCompare(b.key));
     for (let i = 1; i < series.length; i += 1) {
@@ -1099,7 +1240,7 @@ export class RegService {
       byWeekday,
       histogram: this.buildHistogram(values),
       /* 概览卡片的单位按「总范围」算：单位混用时不挂单位，免得把 分 和 元 加在一起还标个元 */
-      unit: durationMode ? '天' : (unitKeys.size > 1 ? '' : (firstTracker ? String(firstTracker.unit || '') : '')),
+      unit: durationMode ? (durUnits.size === 1 ? Array.from(durUnits)[0] : (durUnits.size ? '' : '天')) : (unitKeys.size > 1 ? '' : (firstTracker ? String(firstTracker.unit || '') : '')),
       portion: durationMode ? '' : (unitKeys.size > 1 ? '' : (firstTracker ? String(firstTracker.portion || '') : '')),
       currency: (rows[0] as any)?.currency || '',
       bucket,
@@ -1469,7 +1610,7 @@ export class RegService {
     const [rows, trackers] = await Promise.all([
       prisma.regEntry.findMany({
         where: { owner: String(owner || ''), instanceId: String(instanceId || ''), deletedAt: null },
-        select: { placeName: true, subjectName: true, relatedName: true },
+        select: { locationId: true, subjectName: true, relatedName: true },
         orderBy: { occurredAt: 'desc' },
         take: 500,
       }),
@@ -1479,6 +1620,8 @@ export class RegService {
         take: 500,
       }),
     ]);
+    /* v1.4.1.4：地点名称回填（下面统一按 placeName 收集） */
+    await attachLocationNames(rows as any[]);
     const collect = (key: 'placeName' | 'subjectName' | 'relatedName') => {
       const set = new Set<string>();
       for (const r of rows) {
@@ -1500,6 +1643,8 @@ export class RegService {
       units: Array.from(units).filter(Boolean).slice(0, 50),
       portions: Array.from(portions).filter(Boolean).slice(0, 50),
       tags: await this.listTagNames(instanceId, owner),
+      /* v1.4.1.4：登记表单「标记」的候选（markers 表，type=register） */
+      markers: await this.listMarkerNames(instanceId, owner),
     };
   }
 
@@ -1529,7 +1674,7 @@ export class RegService {
     const rows = await prisma.regEntry.findMany({
       where: where as any,
       select: {
-        placeName: true,
+        locationId: true,
         subjectName: true,
         relatedName: true,
         tagLinks: { select: { tag: { select: { name: true } } } },
@@ -1537,12 +1682,15 @@ export class RegService {
       orderBy: { occurredAt: 'desc' },
       take: 1000,
     });
+    /* v1.4.1.4：地点名称回填 */
+    await attachLocationNames(rows as any[]);
     const places = new Set<string>();
     const subjects = new Set<string>();
     const related = new Set<string>();
     const tags = new Set<string>();
     for (const r of rows) {
-      if (r.placeName) places.add(String(r.placeName));
+      const placeName = String((r as any).placeName || '');
+      if (placeName) places.add(placeName);
       if (r.subjectName) subjects.add(String(r.subjectName));
       if (r.relatedName) related.add(String(r.relatedName));
       for (const l of Array.isArray(r.tagLinks) ? r.tagLinks : []) {

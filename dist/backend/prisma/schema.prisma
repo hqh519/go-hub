@@ -599,6 +599,9 @@ model Note {
   weather          String    @default("")
   /// v1.3.9.1：天气名称（「晴」…，与瞬间 note_moments.weatherName 同口径，空 = 未设置）
   weatherName      String    @default("")
+  /// v1.4.1.4：位置 → locations.id（空 = 未设置）
+  /// 瞬间与记事实质共用这一列（两者都是 notes），瞬间的老数据由 compat-sync 迁移
+  locationId       String    @default("")
   /// v1.3.0：标题（memo / 以后的 article 用）。
   /// 瞬间的标题仍走 `note_moments.title` —— 那边已有独立列与迁移回填逻辑，
   /// 不动它是为了「瞬间列表按标题排序 / 筛选」这条既有路径零改动。
@@ -780,7 +783,8 @@ model NoteMoment {
   /// 不用在前端维护一张枚举 → 中文的映射表（多语言下也不会串）。
   weatherName String @default("")
   moodName    String @default("")
-  location    String @default("")
+  /// v1.4.1.4：位置已抽到 locations 字典（note_moments.location 列删除，
+  /// 名称改为 notes.locationId 指向 locations.id），此处不再保留自由文本列。
   /// v1.3.5.1：标记名称冗余快照 —— 编辑回填与列表展示不必 join note_markers；
   /// 真正的关联关系仍写 note_markers，供后续按标记筛选 / 统计使用。
   markerName  String @default("")
@@ -848,11 +852,43 @@ model Marker {
   notes    NoteMarker[]
   /// v1.4.1.1：文章 / 待办的标记关联
   articles ArticleMarker[]
+  /// v1.4.1.4：登记的标记关联
+  regEntries RegEntryMarker[]
 
   @@unique([name, instanceId, type, scope])
   @@index([instanceId, type])
   @@index([instanceId, scope])
   @@map("markers")
+}
+
+/// v1.4.1.4：位置 —— 全站共用的一张「地名字典」。
+///
+/// 背景：瞬间的 note_moments.location、登记的 reg_entries.placeName 各存一份自由文本，
+/// 同一个地方在不同表里写法不一、也没法复用候选。现在统一抽到本表，各处只存 locationId。
+///
+/// 与 Marker 的区别：
+///   · **不按内容类型分家**（没有 type 列）—— 一个地方就是一个地方，
+///     瞬间里填过的地点，登记 / 记事 / 待办都能直接选到；
+///   · 隔离口径仍与 Tag / Marker 一致：名称 + 实例 + 账户（scope）。
+model Location {
+  id         String   @id @default(cuid())
+  name       String
+  /// 空 = 默认实例
+  instanceId String   @default("")
+  /// 账户隔离（用户名），与 Tag.scope / Marker.scope 同一口径
+  scope      String   @default("")
+  /// 创建人，仅记录不参与隔离
+  owner      String   @default("")
+  /// v1.4.1.5（需求）：来源类型 —— moment 瞬间 / note 记事 / todo 待办 / article 文章 / register 登记
+  /// 同一个地名在各模块里各存一条，互不覆盖；空串 = 历史遗留或未标注
+  type       String   @default("")
+  metas      String   @default("{}")
+  createdAt  DateTime @default(now())
+
+  @@unique([name, instanceId, scope, type])
+  @@index([instanceId, scope])
+  @@index([instanceId, scope, type])
+  @@map("locations")
 }
 
 /// v1.3.5.1：内容-标记关联。结构对标 NoteTag，但一条内容只允许一个标记。
@@ -953,8 +989,10 @@ model Article {
   /// 待办项统计（全部页签合计）：总数 / 已完成数 —— 列表直接算完成率
   todoTotal   Int       @default(0)
   todoDone    Int       @default(0)
-  /// v1.4.1.1：待办截止时间（空 = 不设截止）
+  /// 待办截止时间（空 = 不设截止）
   dueAt       DateTime?
+  /// v1.4.1.4：位置 → locations.id（待办编辑页标记行上方那一栏；文章编辑页不显示）
+  locationId  String    @default("")
   publishedAt DateTime?
   /// 软删除 —— 删除先进回收站，恢复 / 彻底删除分开（非空 = 在回收站）
   deletedAt   DateTime?
@@ -1077,6 +1115,10 @@ model RegTracker {
   note       String   @default("")
   /// v1.4.1.2：条目描述（登记表单「条目」下方的说明，随条目锁定；旧库 db push 自动补空串）
   desc       String   @default("")
+  /// v1.4.1.4：条目级「条件判断」—— JSON 数组 [{ op, value, result }]
+  /// 条目定义了条件后，登记表单里的条件区块锁定不可改（只能在这里改），
+  /// 登记接口在缺少 conditions 时用它兜底，保证「换设备 / 换页面」口径一致。
+  conditions String   @default("[]")
   archived   Boolean  @default(false)
   /// v1.3.5.4（P3）：预算额度（0 = 不设）；统计页按当前周期用量给出超支提醒
   budget     Float    @default(0)
@@ -1109,7 +1151,8 @@ model RegEntry {
   /// 发生对象 / 关联对象（字符串，免建人物表；候选来自历史值）
   subjectName String    @default("")
   relatedName String    @default("")
-  placeName   String    @default("")
+  /// v1.4.1.4：位置 → locations.id（原 placeName 自由文本列已删除，数据迁到 locations）
+  locationId  String    @default("")
   /// 主要观测数值（可正负）
   amount      Float     @default(0)
   /// v1.3.5.8：「份量」（原「数量」，留空按 1 提交）
@@ -1136,6 +1179,8 @@ model RegEntry {
 
   tracker  RegTracker    @relation(fields: [trackerId], references: [id], onDelete: Cascade)
   tagLinks RegEntryTag[]
+  /// v1.4.1.4：标记关联（一条登记只能有一个标记）
+  markers  RegEntryMarker[]
 
   @@index([trackerId, occurredAt])
   @@index([owner, instanceId, occurredAt])
@@ -1160,6 +1205,23 @@ model RegEntryTag {
   @@id([entryId, tagId])
   @@index([tagId])
   @@map("reg_entry_tags")
+}
+
+/// v1.4.1.4：登记-标记关联（结构对标 NoteMarker / ArticleMarker）。
+/// 一条登记只能有一个标记；标记本体复用 markers 表（type='register'），
+/// 与「条目即标记」的旧设计无关 —— 那是 tracker，这里是标签体系里的标记。
+model RegEntryMarker {
+  entryId   String
+  markerId  String
+  createdAt DateTime @default(now())
+
+  entry  RegEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  marker Marker   @relation(fields: [markerId], references: [id], onDelete: Cascade)
+
+  @@id([entryId, markerId])
+  @@unique([entryId])
+  @@index([markerId])
+  @@map("reg_entry_markers")
 }
 
 /// v1.3.5.4（P2）：保存的统计报表（查询条件 + 名称）

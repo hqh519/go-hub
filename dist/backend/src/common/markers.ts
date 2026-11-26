@@ -12,6 +12,8 @@ import { prisma } from './prisma';
  * markers 会被瞬间 / 笔记 / 文章 / 待办共用，混入计算字段会污染其它内容。
  */
 export const MARKER_TYPE_MOMENT = 'moment';
+/** v1.4.1.4：登记的标记（与瞬间 / 笔记 / 文章各自一套，互不串台） */
+export const MARKER_TYPE_REGISTER = 'register';
 
 /** 内容 kind → 标记 type（与标签的 tagTypeOfKind 同一套思路，但保留原始 kind） */
 export function markerTypeOfKind(kind: string): string {

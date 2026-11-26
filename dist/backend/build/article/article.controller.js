@@ -132,6 +132,7 @@ let ArticleController = class ArticleController {
             weather: body.weather,
             weatherName: body.weatherName,
             markerName: body.markerName,
+            location: body.location,
             dueAt: body.dueAt,
         });
         this.unwrap(r);

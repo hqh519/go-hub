@@ -373,6 +373,8 @@ export default {
                 weather: '',
                 weatherName: '',
                 markerName: '',
+                /* v1.4.1.4：待办编辑区的「位置」（存 locations 字典表） */
+                location: '',
                 /* v1.4.1.1：截止时间（毫秒时间戳，0 = 不设截止） */
                 dueAt: 0,
             },
@@ -504,6 +506,18 @@ export default {
             return {
                 backlinks: false,
                 /*
+                 * v1.4.1.4（需求）：待办编辑区末尾要有「标记」行（复刻记事编辑页）。
+                 * 编辑器默认在外部模块里不显示标记栏，这里为待办放出来；
+                 * 标记候选按 articles 的 type 取（todo 一套、article 一套，互不串台）。
+                 */
+                marker: this.type === 'todo',
+                markerKind: this.type,
+                /*
+                 * v1.4.1.6（需求）：位置候选按模块分 —— 待办用的是 todo 类型的位置。
+                 * 编辑器据此决定「聚焦时只给本模块历史」，输入时仍跨类型搜索。
+                 */
+                locationType: this.type,
+                /*
                  * v1.4.1.1（需求）：待办的标题栏要显示「历史版本」。
                  * 文章没有历史表，点开是空列表（接口 404 已被 loadHistory 吞掉），
                  * 所以只在待办里放出来，避免文章页多一个点了没反应的按钮。
@@ -541,6 +555,11 @@ export default {
                         }
                         if (typeof payload.markerName === 'string' && payload.markerName !== this.form.markerName) {
                             this.form.markerName = payload.markerName;
+                            metaDirty = true;
+                        }
+                        /* v1.4.1.4：待办的位置同样由编辑器那一行改，回写到 articles */
+                        if (typeof payload.location === 'string' && payload.location !== this.form.location) {
+                            this.form.location = payload.location;
                             metaDirty = true;
                         }
                         if (metaDirty) {
@@ -718,6 +737,8 @@ export default {
                 weather: '',
                 weatherName: '',
                 markerName: '',
+                /* v1.4.1.4：位置 */
+                location: '',
                 /* v1.4.1.1：截止时间（毫秒时间戳，0 = 不设截止） */
                 dueAt: 0,
             };
@@ -759,6 +780,8 @@ export default {
                     weather: String(a?.weather || ''),
                     weatherName: String(a?.weatherName || ''),
                     markerName: String(a?.markerName || ''),
+                    /* v1.4.1.4：位置（后端从 locations 字典解析出名称） */
+                    location: String(a?.location || ''),
                     // v1.4.1.1：截止时间（0 = 不设截止）
                     dueAt: Number(a?.dueAt) || 0,
                 };
@@ -811,6 +834,8 @@ export default {
                 weather: isTodo ? String(this.form.weather || '') : '',
                 weatherName: isTodo ? String(this.form.weatherName || '') : '',
                 markerName: isTodo ? String(this.form.markerName || '') : '',
+                /* v1.4.1.4：待办的「位置」（与笔记同一套 locations 字典） */
+                location: isTodo ? String(this.form.location || '') : '',
                 seq: tabSeq,
             };
         },
@@ -989,6 +1014,8 @@ export default {
                     payload.weather = this.form.weather;
                     payload.weatherName = this.form.weatherName;
                     payload.markerName = this.form.markerName;
+                    /* v1.4.1.4：待办的位置 */
+                    payload.location = this.form.location;
                     payload.dueAt = this.form.dueAt;
                 }
                 try {

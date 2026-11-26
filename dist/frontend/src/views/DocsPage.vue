@@ -1118,6 +1118,45 @@ const ZH = {
       ]
     },
     {
+      id: 'whatsnew-1416',
+      title: '八十六、v1.4.1.6 更新要点',
+      intro: '这一版只改位置候选的取数范围，做到「既隔离又共用」：位置输入框点进去还没打字时，只列当前模块用过的位置；一旦开始输入，就在整个实例里跨所有模块搜。五个位置输入口（瞬间、记事、待办、文章、登记）一起生效，数据结构与已保存的位置都不变。',
+      items: [
+        { t: '聚焦未输入：只看本模块', d: '光标点进位置框、还没打字时，候选只来自当前模块 —— 瞬间页只给以前在瞬间填过的位置，登记页只给以前在登记里填过的，不会被别的模块的地点刷满。' },
+        { t: '开始输入：跨模块搜全库', d: '一旦在输入框里打字，就忽略模块限制，在当前实例里搜所有类型的位置。在瞬间里输入「南雄」，登记、记事、待办、文章里填过的同一个地点都能搜到，选中后按当前模块记一条，不用每个模块各填一遍。' },
+        { t: '五处一起生效', d: '瞬间发布、记事编辑、待办编辑、文章编辑、登记表单的位置输入框统一按这套规则，不需要任何设置；选中候选、手输、清空的行为与上一版完全一致。' },
+        { t: '为什么这么设计', d: '纯隔离会让同一个地方在五个模块各填一遍，纯共用又会让常用位置被别的模块淹没。两段式把「默认更准」和「搜索更全」分开：默认给本模块的，需要时打一个字就能跨模块取。' }
+      ]
+    },
+    {
+      id: 'whatsnew-1415',
+      title: '八十五、v1.4.1.5 更新要点',
+      intro: '这一版只动「位置」：位置表新增「来源类型」，标明这条位置是从瞬间、记事、待办、文章还是登记填进来的。同一个地名在不同地方填过，会各存一条、各带各的类型，互不覆盖。填位置的用法完全不变 —— 候选仍然跨模块共用，在瞬间里填过的地点，登记和记事里照样能选到。另外核对了上一版的位置迁移：瞬间与登记的历史位置都已进表，没有丢数据。',
+      items: [
+        { t: '位置记录来源类型', d: '位置数据里多了一个「类型」字段，取值是瞬间、记事、待办、文章、登记五种，写明这条位置是由哪个模块创建的。以后可以按来源查「这个地点最早是在哪里填的」，也可按类型给候选做过滤。' },
+        { t: '同名位置按来源各存一条', d: '同一个地名在瞬间里填过一次、在登记里也填过一次，位置表里就是两条记录，各自带着自己的类型。不会出现「后填的把先填的覆盖掉」，也不会出现「类型永远停在最早那个模块」的情况。' },
+        { t: '候选仍然跨模块共用', d: '输入框的历史候选还是全站一份 —— 瞬间填过的地点，登记、记事、待办都能直接选到。选中后按当前模块的类型落一条字典记录，不影响别处已经用过的同名位置。' },
+        { t: '已有位置自动归类', d: '升级时会给已经在用的位置补类型，判断依据是「谁在引用它」：被瞬间引用的记 moment，被登记引用的记 register，被待办 / 文章引用的分别记 todo / article，被记事引用的记 note。没有任何记录在用的历史位置留空，不影响显示。' },
+        { t: '上一版迁移已核实', d: '瞬间的位置共 5 条（3 条正常 + 2 条在回收站），全部指向「南雄市」；登记 27 条原本就没填过位置，上一版日志里的「迁移 0 条」是真实情况。这次顺手清掉了 2 条指向已被删除位置的悬空引用。' }
+      ]
+    },
+    {
+      id: 'whatsnew-1414',
+      title: '八十四、v1.4.1.4 更新要点',
+      intro: '这一版把「位置」从各处零散字段收成一张共用的位置表（瞬间、登记、记事、待办都用它），并补齐登记的几处细节：我的发布里登记卡片的数值可以点开，看「默认数值 + 全部子清单组 + 合计」；类型选「时长」时单位收成「时」「天」两项，选「时」整条链路都按小时算；条目一旦定过「条件判断」，之后登记同一条目时条件区块就锁住，改要到「条目管理 → 编辑条目」里改。另外，记事与待办的保存时间改成四级精简显示，待办编辑区末尾补了「标记」行，登记表单的「标签」下面也新增了「标记」。',
+      items: [
+        { t: '登记数值可以点开看明细', d: '我的发布 → 登记 卡片上的数值现在可以点：弹出一张「数值明细」，第一行是默认数值 × 默认份量，下面逐行列出全部子清单组（名称 / 数值 / 份量 / 小计），最后给出合计。合计与本条登记在统计里的数值完全一致，对账时不用再进表单看。' },
+        { t: '时长单位收成「时」「天」', d: '登记表单里类型选「时长」时，单位不再是自由输入，只有「时」和「天」两个选项。选「时」时，我的发布里的数值与登记管理页时长类型的统计值都按小时换算；选「天」则按天换算。切换类型时单位会自动落到「天」，之前手填的值不会丢，切回原类型会还原。' },
+        { t: '条目的条件判断会被锁定', d: '一个条目第一次在表单里定义了「条件判断」，这套条件就记在条目上。之后登记同一条目时，条件区块整段变为只读并显示「条件已由条目锁定」，不能再改；需要调整请到「登记管理 → 条目管理 → 编辑条目」，那里可以增加、修改、删除条件项，改完对之后每一次登记生效。' },
+        { t: '保存时间按距离精简显示', d: '记事与待办编辑页标题栏下面的保存时间改成四级：同一天只显示时:分；同一年但不同天显示「月/日 时:分」；不同年显示「yyyy/mm/dd 时:分」。不再出现「同月还要单独显示日」「年份占满一行」的情况。' },
+        { t: '待办编辑区新增「标记」', d: '待办编辑页正文末尾多了一行「标记」，与记事编辑页完全一致：已有标记显示为带高亮笔的胶囊，点 × 清除；没有时显示输入框，可从历史标记里选，也能直接输入。标记按待办单独一套，不会和记事、瞬间、登记的标记串台。' },
+        { t: '登记表单新增「标记」', d: '登记表单的「标签」下面多了一行「标记」，交互与「发布瞬间」的标记相同（可手输、可查历史、单选）。标记存在 markers 表里，登记的标记与瞬间 / 记事 / 待办的标记各自独立、互不影响。' },
+        { t: '「地点」改名为「位置」', d: '登记表单里的「地点」统一改称「位置」，输入框提示与后台的筛选、导出文案一并跟着改，功能不变。' },
+        { t: '「位置」改成共用数据表', d: '以前瞬间的 location、登记的 placeName 各存各的字符串，同一个地方打错一个字就成了两个地方。现在新增一张 locations 位置表，按「名称 + 实例 + 账户」去重，瞬间、登记、记事、待办写位置时都先落到这张表，再在各自记录上记一个位置 ID。升级时会自动把旧数据搬过去（瞬间与登记的历史位置逐条迁移并回填），搬完才删掉旧字段，旧数据不会丢。' },
+        { t: '记事与待办新增「位置」', d: '记事与待办编辑页标题栏下面那一行的「天气」后面多了一个「位置」输入框，可从历史位置里选，也能直接输入，随正文一起保存，刷新和换设备都能看到。位置同样进共用的位置表，与瞬间、登记用的是同一份数据。' }
+      ]
+    },
+    {
       id: 'whatsnew-1413',
       title: '八十三、v1.4.1.3 更新要点',
       intro: '这一版把登记表单从弹窗改成了独立页面，并在表单里加了「子清单组」与「条件判断」两项：子清单组的数值会与主条目的「数值 × 份量」一起参与计算，条件判断则按总数值给出一个结果（优秀 / 及格 / 超标……），结果显示在「我的发布 → 登记」的卡片上。登记列表里的「时长」类型改为按「截止时间 − 起始时间」显示天数，与登记管理页口径一致。描述与详情输入框的默认高度都改为 2 行。编辑器修掉了中文标点打完光标跳到标点左侧、并闪一下选中菜单的问题；记事与待办编辑页在白天模式下，标签栏下方与标记栏上方的两条分隔线也恢复可见。',
@@ -2739,6 +2778,45 @@ const EN = {
         { t: 'Zero line and mobile tooltip', d: 'The value-0 grid line becomes a dashed line with theme-aware colour (light grey in dark mode so it does not disappear). Tapping outside the chart on a phone hides the tooltip.' },
         { t: 'No more manual cache clearing', d: 'The entry HTML is served with no-store while hashed assets stay immutable; a small version watcher compares the entry script and reloads once when a new build is detected. Upgrades are picked up on the next visit.' },
         { t: 'Upgrade compatibility', d: 'The register table gains a deleted_at column (NULL for all existing rows, meaning not deleted). The unit table was confirmed unused before being dropped. Nothing else changes, so existing data upgrades in place.' }
+      ]
+    },
+    {
+      id: 'en-whatsnew-1416',
+      title: '86. What is new in v1.4.1.6',
+      intro: 'This release only changes where location suggestions come from, so that isolation and sharing coexist: with the cursor in the field and nothing typed, only locations used by the current module are listed; once you start typing, the whole instance is searched across every module. All five location inputs behave this way, and neither the data nor saved locations change.',
+      items: [
+        { t: 'On focus: this module only', d: 'When the Location field is focused but empty, suggestions come only from the current module: the moment page lists places previously used in moments, the register form lists places previously used in register entries. Other modules no longer flood the default list.' },
+        { t: 'While typing: search everywhere', d: 'As soon as you type, the module filter is dropped and every location in the current instance is searched. Typing a name in a moment also finds the place saved in register entries, notes, todos or articles; picking it records it for the current module, so the same place never has to be typed five times.' },
+        { t: 'Effective in all five inputs', d: 'Moment publish, note editor, todo editor, article editor and the register form all follow this rule with no configuration. Picking, typing and clearing behave exactly as before.' },
+        { t: 'Why two stages', d: 'Pure isolation means typing the same place in five modules; pure sharing means your common places get buried under other modules. Two stages split "accurate by default" from "complete when searching": the default is local, and one keystroke reaches the rest.' }
+      ]
+    },
+    {
+      id: 'en-whatsnew-1415',
+      title: '85. What is new in v1.4.1.5',
+      intro: 'This release touches locations only: the shared locations table now records where each location came from — moment, note, todo, article or register. The same place filled in under different modules becomes separate rows, each carrying its own source, so nothing gets overwritten. Day-to-day usage is unchanged: suggestions are still shared across modules, so a place typed in a moment can be picked in a register entry or a note. The previous release migration was also verified: every historical moment and register location made it into the shared table.',
+      items: [
+        { t: 'Locations record their source', d: 'The location data gains a Type field with five values: moment, note, todo, article and register. It states which module created the row, so you can trace where a place was first filled in, and suggestions can be filtered by type when needed.' },
+        { t: 'One row per source for the same name', d: 'If the same place is filled in a moment and again in a register entry, the table holds two rows, each with its own type. Nothing is overwritten, and the type never freezes at whichever module wrote first.' },
+        { t: 'Suggestions stay shared', d: 'History suggestions are still one list for the whole site: a place typed in a moment can be picked in a register entry, a note or a todo. Picking it writes a dictionary row for the current module and leaves existing rows of the same name elsewhere untouched.' },
+        { t: 'Existing locations are classified automatically', d: 'During upgrade, locations already in use get their type from whoever references them: referenced by a moment becomes moment, by a register entry becomes register, by a todo or article becomes todo or article, by a note becomes note. Unreferenced legacy rows stay empty and display as before.' },
+        { t: 'Previous migration verified', d: 'All five moment locations — three live and two in the recycle bin — point to the same place row, and none of the 27 register entries ever had a place name, so the earlier "migrated 0" was accurate. Two dangling references to deleted locations were also cleaned up in this release.' }
+      ]
+    },
+    {
+      id: 'en-whatsnew-1414',
+      title: '84. What is new in v1.4.1.4',
+      intro: 'This release gathers locations into one shared table used by moments, register entries, notes and todos, and polishes the register flow: the amount on a register card can be tapped for a value breakdown, duration units are limited to hour and day with the whole chain converting accordingly, and once an item has conditions those conditions are locked in the form. The save time in the notes and todo editors now uses a four-level short format, the todo editor gains a marker row at the end of the body, and the register form gains a marker row under Tags.',
+      items: [
+        { t: 'Value breakdown on register cards', d: 'The amount on a register card in My posts is now clickable and opens a breakdown: the first row is default amount times default quantity, followed by every sub-item with its name, amount, quantity and subtotal, and the total at the bottom. The total matches what statistics use for that entry, so there is no need to open the form to check the numbers.' },
+        { t: 'Duration units are hour or day', d: 'When the type is duration the unit is no longer free text but a choice of hour or day. Choosing hour converts both the amount shown in My posts and the duration statistics on the register page to hours; choosing day keeps everything in days. Switching the type to duration still defaults the unit to day, and the previous value is restored if you switch back.' },
+        { t: 'Item conditions are locked', d: 'The first time conditions are defined for an item they are stored on the item itself. Later entries for the same item show the conditions block read-only with a "locked by item" hint. To change them, use Register settings, Items, Edit, where conditions can be added, edited or removed, and the change applies to every later entry.' },
+        { t: 'Shorter save time', d: 'The save time under the title in the notes and todo editors now has four levels: time only on the same day, month/day plus time in the same year, and yyyy/mm/dd plus time across years. No more lone day numbers or a full date when the year is already obvious.' },
+        { t: 'Marker row in the todo editor', d: 'The todo editor gains a marker row at the end of the body, identical to the notes editor: an existing marker shows as a pill with a highlighter icon and a clear button, otherwise an input appears with history suggestions and free typing. Todo markers are kept separate from notes, moments and register entries.' },
+        { t: 'Marker row in the register form', d: 'A marker row sits under Tags in the register form, with the same behaviour as the marker on the moment publish page: type freely, pick from history, one marker per entry. Register markers live in the markers table and stay separate from the markers of moments, notes and todos.' },
+        { t: 'Place is now Location', d: 'The Place field in the register form is now labelled Location, and the related placeholder, filter and export wording follow. Nothing else changes.' },
+        { t: 'One shared locations table', d: 'Moments stored a location string and register entries stored a place name, so one typo turned one place into two. A shared locations table now deduplicates by name plus instance plus account, and moments, register entries, notes and todos all resolve their location through it, keeping only an id on the record. Existing data is migrated automatically: old locations are copied into the new table and linked before the old columns are dropped.' },
+        { t: 'Location in notes and todos', d: 'A Location input now sits right after weather in the row under the title in both the notes and todo editors. Pick from history or type freely; it saves with the body and survives reloads and device changes. It uses the same shared locations table as moments and register entries.' }
       ]
     },
     {

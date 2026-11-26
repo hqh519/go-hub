@@ -215,14 +215,20 @@ export class NotesController {
    *   q 为空 = 光标刚进输入框，给最近的记录；有值 = 按关键字模糊匹配。
    *   必须在 `@Get(':id')` 之前注册，否则会被当成笔记 id。
    */
+  /**
+   * 位置候选（兼容接口）
+   * type 可选：v1.4.1.6 起支持「没输入时只看本模块、一输入跨全库」的两段式，
+   * 与 /api/locations 同一套实现。
+   */
   @Get('locations')
   async locations(
     @Req() req: Request,
     @Query('instanceId') instanceId?: string,
     @Query('q') q?: string,
+    @Query('type') type?: string,
   ) {
     const { viewer } = this.ctx(req);
-    return this.notes.pickLocations(viewer, instanceId || '', q || '');
+    return this.notes.pickLocations(viewer, instanceId || '', q || '', type || '');
   }
 
   /** 某条瞬间的留言列表 */

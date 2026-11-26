@@ -238,6 +238,7 @@ let MemoController = class MemoController {
             weather: body.weather,
             weatherName: body.weatherName,
             markerName: body.markerName,
+            location: body.location,
         });
         if ('error' in r && r.error)
             this.fail(r.error);

@@ -25,6 +25,14 @@ import { prisma } from '../common/prisma';
 import { appLog } from '../common/app-log';
 import { TAG_TYPE_MOMENT, TAG_TYPE_NOTE, findOrCreateTag, tagScope, tagTypeOfKind } from '../common/tags';
 import { findOrCreateMarker } from '../common/markers';
+/* v1.4.1.4：位置字典（瞬间 / 记事 / 待办共用） */
+import {
+  attachLocationNames,
+  findOrCreateLocation,
+  locationIdsByKeyword,
+  pickLocationNames,
+  LOCATION_TYPE,
+} from '../common/locations';
 import { syncFileStats } from '../common/file-share-stats';
 import { fileTypeOf } from '../common/file-view';
 // v1.1.3：「图床文件」模式的筛选与图床管理共用同一份求值实现（见 common/file-filter.ts）
@@ -355,13 +363,15 @@ export class NotesService {
       take: LIST_COMMENT_MAX,
     });
     const commentCount = await prisma.noteComment.count({ where: { noteId: row.id } });
+    /* v1.4.1.4：单条也要把位置名称补上（shape 里读 placeName） */
+    await attachLocationNames([row]);
     return this.shape(row, assets, commentRows, commentCount, viewer);
   }
 
   /* ========================================================================
    *  列表
    * ====================================================================== */
-  private buildWhere(input: ListInput): Record<string, unknown> {
+  private buildWhere(input: ListInput, locIds: string[] = []): Record<string, unknown> {
     /*
      * v1.1.9.4（需求）：广场（scope=square）—— 全站公开笔记。
      * 与「我的」是完全不同的两套口径：
@@ -422,13 +432,15 @@ export class NotesService {
     }
     if (parsed.keyword) {
       const kw = { contains: parsed.keyword, mode: 'insensitive' };
+      /* v1.4.1.4：地点在 locations 字典里，由调用方先按关键字换成 id（buildWhere 是同步函数） */
+      const byLoc = locIds.length ? [{ locationId: { in: locIds } }] : [];
       const byScope: Record<string, Record<string, unknown>[]> = {
         title: [{ moment: { title: kw } }],
         content: [{ content: kw }],
         tag: [{ tags: { some: { tag: { name: kw } } } }],
         // 其他 = 除标题 / 正文 / 标签之外能被用户记住的东西：地点、心情、天气、作者、留言
         other: [
-          { moment: { location: kw } },
+          ...byLoc,
           { moment: { moodName: kw } },
           { moment: { weatherName: kw } },
           { author: kw },
@@ -439,7 +451,7 @@ export class NotesService {
           { metas: kw },
           { moment: { title: kw } },
           { tags: { some: { tag: { name: kw } } } },
-          { moment: { location: kw } },
+          ...byLoc,
           { moment: { moodName: kw } },
           { moment: { weatherName: kw } },
           { author: kw },
@@ -472,7 +484,13 @@ export class NotesService {
   }
 
   async list(input: ListInput) {
-    const where = this.buildWhere(input);
+    /* v1.4.1.4：关键词里可能有地点，先查字典换成 id，再交给同步的 buildWhere */
+    const rawSearch = String(input.search || '').trim();
+    const kwOnly = rawSearch ? parseNoteSearch(rawSearch).keyword : '';
+    const locIds = kwOnly
+      ? await locationIdsByKeyword(kwOnly, String(input.instanceId || ''), String(input.viewer || ''))
+      : [];
+    const where = this.buildWhere(input, locIds);
     const page = Math.max(1, Math.floor(Number(input.page) || 1));
     const pageSize = Math.min(100, Math.max(1, Math.floor(Number(input.pageSize) || 20)));
     /*
@@ -520,6 +538,8 @@ export class NotesService {
           publishedAt: true,
           createdAt: true,
           updatedAt: true,
+          /* v1.4.1.4：位置（locations 字典）—— 列表要回显地点名称 */
+          locationId: true,
           moment: true,
           assets: { orderBy: { sort: 'asc' } },
           tags: { include: { tag: true } },
@@ -527,6 +547,8 @@ export class NotesService {
       }),
     ]);
 
+    /* v1.4.1.4：地点名称从 locations 字典回填（卡片上的「地点」仍读 placeName） */
+    await attachLocationNames(rows as any[]);
     /*
      * 非 memo 的正文补取（memo 走摘要列，正文留在详情接口）。
      * 用一次 in 查询取回本页所有需要正文的行，仍然是两条 SQL，不会变成 N+1。
@@ -678,7 +700,8 @@ export class NotesService {
             mood: row.moment.mood || '',
             weatherName: row.moment.weatherName || '',
             moodName: row.moment.moodName || '',
-            location: row.moment.location || '',
+            /* v1.4.1.4：地点名称由 notes.locationId → locations 字典回填（见 attachLocationNames） */
+            location: String((row as any).placeName || ''),
             markerName: row.moment.markerName || '',
           }
         : null,
@@ -775,6 +798,10 @@ export class NotesService {
     // v1.3.5.2：指定可见的名单与模式；非「指定」时模式强制清空，不残留旧值
     const visibilityUsers = normalizeVisibilityUsers(input.visibilityUsers);
     const visibilityMode = normalizeVisibilityMode(input.visibilityMode, visibility);
+    /* v1.4.1.4：地点统一进 locations 字典，notes 上只留 locationId */
+    const locationRow = String(input.location || '').trim()
+      ? await findOrCreateLocation(String(input.location).slice(0, 80), instanceId, viewer, LOCATION_TYPE.moment)
+      : null;
     const now = new Date();
 
     try {
@@ -796,6 +823,8 @@ export class NotesService {
           publishedAt: now,
           // v1.1.7：首次发布时间只在这里写一次，后续改 publishedAt 不会动它
           firstPublishedAt: now,
+          /* v1.4.1.4：位置（locations 字典） */
+          locationId: locationRow ? locationRow.id : '',
           // metas 不再写 title（v1.1.3：标题独立成 note_moments.title 列）
           moment: {
             create: {
@@ -807,7 +836,6 @@ export class NotesService {
               weather: String(input.weather || '').slice(0, 32),
               moodName: String(input.moodName || '').slice(0, 32),
               weatherName: String(input.weatherName || '').slice(0, 32),
-              location: String(input.location || '').slice(0, 80),
               markerName,
             },
           },
@@ -930,12 +958,24 @@ export class NotesService {
       publishedAt = d;
     }
 
+    /* v1.4.1.4：位置 —— 传了才改（空串 = 清空），名称统一进 locations 字典 */
+    let nextLocationId: string | undefined;
+    if (input.location !== undefined) {
+      const name = String(input.location || '').trim().slice(0, 80);
+      if (!name) nextLocationId = '';
+      else {
+        const loc = await findOrCreateLocation(name, instanceId, viewer, LOCATION_TYPE.moment);
+        nextLocationId = loc ? loc.id : '';
+      }
+    }
+
     try {
       await prisma.note.update({
         where: { id: existing.id },
         data: {
           content,
           visibility,
+          ...(nextLocationId === undefined ? {} : { locationId: nextLocationId }),
           // v1.3.5.2：指定可见（名单传了才写；模式跟 visibility 联动）
           ...(visibilityUsers ? { visibilityUsers: JSON.stringify(visibilityUsers) } : {}),
           ...(visibilityMode !== null ? { visibilityMode } : {}),
@@ -956,7 +996,6 @@ export class NotesService {
                 weather: String(input.weather || '').slice(0, 32),
                 moodName: String(input.moodName || '').slice(0, 32),
                 weatherName: String(input.weatherName || '').slice(0, 32),
-                location: String(input.location || '').slice(0, 80),
                 markerName: String(input.markerName || '').trim().slice(0, 120),
               },
               update: {
@@ -969,7 +1008,6 @@ export class NotesService {
                 ...(input.weather === undefined ? {} : { weather: String(input.weather).slice(0, 32) }),
                 ...(input.moodName === undefined ? {} : { moodName: String(input.moodName).slice(0, 32) }),
                 ...(input.weatherName === undefined ? {} : { weatherName: String(input.weatherName).slice(0, 32) }),
-                ...(input.location === undefined ? {} : { location: String(input.location).slice(0, 80) }),
                 ...(input.markerName === undefined ? {} : { markerName: String(input.markerName || '').trim().slice(0, 120) }),
               },
             },
@@ -1324,37 +1362,13 @@ export class NotesService {
     return rows.map((u) => ({ username: u.username, nickname: u.nickname || u.username }));
   }
 
-  async pickLocations(viewer: string, instanceId: string, q: string) {
-    const me = String(viewer || '');
-    if (!me) return [];
-    const keyword = String(q || '').trim();
-    const rows = await prisma.noteMoment.findMany({
-      where: {
-        location: keyword ? { contains: keyword, mode: 'insensitive' } : { not: '' },
-        note: {
-          kind: 'moment',
-          status: { not: 'deleted' },
-          author: me,
-          instanceId: String(instanceId || ''),
-        },
-      },
-      select: { location: true, note: { select: { publishedAt: true, createdAt: true } } },
-      orderBy: [{ note: { publishedAt: 'desc' } }, { note: { createdAt: 'desc' } }],
-      // 只需「最近的一批」：200 条足够覆盖常用地点的去重结果，再多就是浪费
-      take: 200,
-    });
-    const seen = new Set<string>();
-    const out: string[] = [];
-    for (const r of rows) {
-      const v = String(r.location || '').trim();
-      if (!v) continue;
-      const key = v.toLowerCase();
-      if (seen.has(key)) continue;
-      seen.add(key);
-      out.push(v);
-      if (out.length >= 20) break;
-    }
-    return out;
+  async pickLocations(viewer: string, instanceId: string, q: string, type = '') {
+    /*
+     * v1.4.1.4：地点已抽到 locations 字典 —— 不再从 note_moments.location 去重，
+     * 直接读字典（瞬间 / 登记 / 记事 / 待办填过的都能选到）。
+     * v1.4.1.6：type 决定「没输入时只给本模块，一输入跨全库」，实现见 pickLocationNames。
+     */
+    return pickLocationNames(instanceId, viewer, q, type);
   }
 
   /* ========================================================================

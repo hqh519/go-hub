@@ -193,12 +193,21 @@
                 <!-- 单位 / 分母 / 币种 -->
                 <div class="reg-cell reg-span-2">
                     <span class="reg-cell-label">{{ $t('reg.fieldUnit') }}</span>
+                    <!--
+                        v1.4.1.4（需求）：类型=时长时，单位只能是「时」「天」——
+                        选「时」按小时统计，选「天」按天统计，两边口径一致。
+                    -->
+                    <el-select v-if="isDuration" v-model="form.unit" class="reg-plain reg-full">
+                        <el-option :label="$t('reg.durHour')" value="时" />
+                        <el-option :label="$t('reg.durDay')" value="天" />
+                    </el-select>
                     <el-autocomplete
+                        v-else
                         v-model="form.unit"
                         class="reg-plain"
                         :fetch-suggestions="(q, cb) => suggestFrom('units', q, cb)"
                         :placeholder="$t('reg.fieldUnitPh')"
-                        :disabled="locked || isDuration"
+                        :disabled="locked"
                         clearable
                         maxlength="24"
                     />
@@ -287,6 +296,8 @@
                     v1.4.1.3（需求）：条件判断 —— 条件 / 判断值 / 结果，可无限添加。
                     多条同时命中时取最后一组（与后端 verdictOf 同一套规则）。
                     右边的即时预览按当前总数值算一遍，填的时候就能看出会得到什么结果。
+                    v1.4.1.4（需求）：条目已定义过条件判断时，这块整段锁定不可编辑，
+                    要改去「登记管理 → 条目管理 → 编辑」。
                 -->
                 <div class="reg-cell reg-span-6 reg-cond-block">
                     <div class="reg-sub-head">
@@ -296,14 +307,22 @@
                             <em v-if="verdictPreview">{{ $t('reg.condHit', { r: verdictPreview }) }}</em>
                             <em v-else class="is-none">{{ $t('reg.condNoHit') }}</em>
                         </span>
-                        <button type="button" class="reg-sub-add" @click="addCondition">
+                        <button
+                            v-if="!condLocked"
+                            type="button"
+                            class="reg-sub-add"
+                            @click="addCondition"
+                        >
                             <font-awesome-icon icon="plus" />{{ $t('reg.condAdd') }}
                         </button>
+                        <span v-else class="reg-cond-lock">
+                            <font-awesome-icon icon="lock" />{{ $t('reg.condLockedShort') }}
+                        </span>
                     </div>
-                    <p class="reg-sub-hint">{{ $t('reg.condHint') }}</p>
+                    <p class="reg-sub-hint">{{ condLocked ? $t('reg.condLocked') : $t('reg.condHint') }}</p>
 
                     <div v-if="!form.conditions.length" class="reg-sub-empty">{{ $t('reg.condEmpty') }}</div>
-                    <div v-else class="reg-sub-table reg-cond-table">
+                    <div v-else class="reg-sub-table reg-cond-table" :class="{ 'is-locked': condLocked }">
                         <div class="reg-sub-row reg-sub-row--head">
                             <span>{{ $t('reg.condOp') }}</span>
                             <span>{{ $t('reg.condValue') }}</span>
@@ -311,17 +330,32 @@
                             <span></span>
                         </div>
                         <div v-for="(c, ci) in form.conditions" :key="`cd-${ci}`" class="reg-sub-row">
-                            <el-select v-model="c.op" size="small">
+                            <el-select v-model="c.op" size="small" :disabled="condLocked">
                                 <el-option v-for="op in conditionOps" :key="`op-${op}`" :label="opLabel(op)" :value="op" />
                             </el-select>
-                            <el-input v-model="c.value" size="small" inputmode="decimal" @keydown.enter.prevent />
-                            <el-input v-model="c.result" size="small" maxlength="40" :placeholder="$t('reg.condResultPh')" @keydown.enter.prevent />
-                            <button type="button" class="reg-sub-del" :title="$t('common.delete')" @click="removeCondition(ci)">
+                            <el-input v-model="c.value" size="small" inputmode="decimal" :disabled="condLocked" @keydown.enter.prevent />
+                            <el-input
+                                v-model="c.result"
+                                size="small"
+                                maxlength="40"
+                                :disabled="condLocked"
+                                :placeholder="$t('reg.condResultPh')"
+                                @keydown.enter.prevent
+                            />
+                            <button
+                                v-if="!condLocked"
+                                type="button"
+                                class="reg-sub-del"
+                                :title="$t('common.delete')"
+                                @click="removeCondition(ci)"
+                            >
                                 <font-awesome-icon icon="times" />
                             </button>
+                            <span v-else class="reg-sub-del is-placeholder"></span>
                         </div>
                     </div>
                 </div>
+
 
                 <!-- 发生人 / 关联人 -->
                 <div class="reg-cell reg-span-3">
@@ -363,6 +397,28 @@
                     >
                         <el-option v-for="t in tagOptions" :key="t" :label="t" :value="t" />
                     </el-select>
+                </div>
+
+                <!--
+                    v1.4.1.4（需求）：标签下一行新增「标记」，直接复刻「发布瞬间」的标记 ——
+                    el-autocomplete 可手输 / 可查历史 / 可直选，单值，落 markers 表
+                    （type=register，按「用户 + 实例 + 内容类型」隔离）。
+                -->
+                <div class="reg-cell reg-span-6">
+                    <span class="reg-cell-label">{{ $t('reg.fieldMarker') }}</span>
+                    <el-autocomplete
+                        v-model="form.marker"
+                        class="reg-plain reg-full"
+                        :fetch-suggestions="(q, cb) => suggestFrom('markers', q, cb)"
+                        :trigger-on-focus="true"
+                        :placeholder="$t('reg.fieldMarkerPh')"
+                        clearable
+                        maxlength="120"
+                    >
+                        <template #prefix>
+                            <font-awesome-icon icon="highlighter" class="reg-marker-icon" />
+                        </template>
+                    </el-autocomplete>
                 </div>
             </div>
 
@@ -533,6 +589,8 @@ const emptyForm = () => ({
     /* v1.3.5.8：币种默认「无」（'NONE' 只是表单哨兵，落库写成空串） */
     currency: 'NONE',
     tags: [],
+    /* v1.4.1.4（需求）：标记 —— 单值，落 markers 表（type=register） */
+    marker: '',
     attachments: [],
     docNoteId: '',
     /* 登记时间：提交时由后端落库，前端只做只读展示 */
@@ -561,11 +619,18 @@ export default {
             presetTracker: '',
             loading: false,
             locked: false,
+            /**
+             * v1.4.1.4（需求）：条目已定义过「条件判断」时，登记表单里的条件区块
+             * 整段锁定不可编辑（要改去「条目管理 → 编辑」）。
+             */
+            condLocked: false,
             /** 条目候选还没拉回来之前不联动，避免把编辑态的口径冲掉 */
             ready: false,
             trackers: [],
             trackerCache: {},
-            candidates: { places: [], subjects: [], related: [], units: [], portions: [], tags: [] },
+            candidates: { places: [], subjects: [], related: [], units: [], portions: [], tags: [], markers: [] },
+            /** v1.4.1.6：位置候选「输入后跨类型搜索」的结果缓存（key = 小写关键字） */
+            placesCache: {},
             pickerVisible: false,
             /** v1.3.5.9：附件视图（与瞬间编辑页同形：fileId / url / thumbUrl / mediaKind） */
             attachmentViews: [],
@@ -614,7 +679,9 @@ export default {
                 const created = Number(this.form.createdAt) || 0;
                 const base = [start, occurred, created].find((t) => !!t) || 0;
                 if (!base) return Math.round(sub * 100) / 100;
-                return Math.round(((due - base) / 86400000 + sub) * 100) / 100;
+                /* v1.4.1.4：单位「时」按小时算、「天」按天算（与后端 durationUnitOf 一致） */
+                const per = String(this.form.unit || '') === '时' ? 3600000 : 86400000;
+                return Math.round(((due - base) / per + sub) * 100) / 100;
             }
             const qty = numOf(this.form.quantity) === 0 ? 1 : numOf(this.form.quantity);
             return Math.round((numOf(this.form.amount) * qty + sub) * 10000) / 10000;
@@ -792,6 +859,7 @@ export default {
         async init() {
             this.form = emptyForm();
             this.locked = false;
+            this.condLocked = false;
             this.ready = false;
             this.attachMap = {};
             this.attachmentViews = [];
@@ -837,12 +905,27 @@ export default {
                     portion: e.portion || (tracker ? tracker.portion : '') || '',
                     currency: e.currency ? String(e.currency) : 'NONE',
                     tags: Array.isArray(e.tags) ? e.tags.slice() : [],
+                    /* v1.4.1.4：标记（后端 entryView 给 markerName） */
+                    marker: String(e.markerName || e.marker || ''),
                     attachments: Array.isArray(e.attachments) ? e.attachments.slice() : [],
                     docNoteId: e.docNoteId || '',
                     createdAt: Number(e.createdAt) || 0,
                 };
                 /* 编辑态：口径本来就是这一条条目的，直接锁住，但不用条目的值覆盖记录里的快照 */
                 this.locked = !!this.form.trackerId;
+                /*
+                 * v1.4.1.4：条目已定义条件判断 → 条件区块锁定。
+                 * 编辑一条老记录时，记录自己带的 conditions 可能来自「条目级」定义，
+                 * 这里以条目表为准（entry.tracker 里带了 conditions）。
+                 */
+                if (tracker && Array.isArray(tracker.conditions) && tracker.conditions.length) {
+                    this.form.conditions = tracker.conditions.map((c) => ({
+                        op: CONDITION_OPS.includes(String(c.op)) ? String(c.op) : '>',
+                        value: c.value === 0 || c.value ? String(c.value) : '',
+                        result: String(c.result || ''),
+                    }));
+                    this.condLocked = true;
+                }
                 /* v1.3.5.9：列表接口已经把附件解析成视图（含缩略图），直接放进缓存 */
                 for (const a of Array.isArray(e.attachmentViews) ? e.attachmentViews : []) {
                     if (a && a.fileId) this.attachMap[a.fileId] = a;
@@ -887,7 +970,7 @@ export default {
                 const data = await res.json().catch(() => null);
                 if (data) {
                     this.candidates = {
-                        places: [], subjects: [], related: [], units: [], portions: [], tags: [], ...data,
+                        places: [], subjects: [], related: [], units: [], portions: [], tags: [], markers: [], ...data,
                     };
                 }
             } catch (e) {
@@ -972,12 +1055,17 @@ export default {
             this.locked = false;
             /* v1.4.1.2：条目名改成一条新条目时，不把上一条的描述带过去 */
             this.form.trackerDesc = '';
+            /* v1.4.1.4：换成新条目 → 条件区块解锁并清空（条件属于条目，不跟着名字走） */
+            this.condLocked = false;
+            this.form.conditions = [];
         },
         lockByTrackerName() {
             const name = trimText(this.form.trackerName);
             if (!name) {
                 this.form.trackerId = '';
                 this.locked = false;
+                this.condLocked = false;
+                this.form.conditions = [];
                 return;
             }
             const hit = this.trackers.find((t) => String(t.name) === name);
@@ -989,6 +1077,9 @@ export default {
             this.locked = false;
             /* v1.4.1.2：同上 —— 解除锁定即视为新条目，描述重新输入 */
             this.form.trackerDesc = '';
+            /* v1.4.1.4：同上 —— 新条目条件重新定义 */
+            this.condLocked = false;
+            this.form.conditions = [];
         },
         /**
          * 选中已有条目 → 类型 / 单位 / 分母全部锁定，使用该条目已定的口径。
@@ -1004,6 +1095,17 @@ export default {
             this.form.portion = t.portion || '';
             /* v1.4.1.2：描述是条目自己的字段，选到条目就跟着回填（输入框同时置为只读） */
             this.form.trackerDesc = String(t.desc || '');
+            /*
+             * v1.4.1.4（需求）：条目已定义过条件判断 → 回填并锁定。
+             * 条件已经不是「这一条登记」的事，而是条目的口径，所以不能在这里改。
+             */
+            const conds = Array.isArray(t.conditions) ? t.conditions : [];
+            this.form.conditions = conds.map((c) => ({
+                op: CONDITION_OPS.includes(String(c.op)) ? String(c.op) : '>',
+                value: c.value === 0 || c.value ? String(c.value) : '',
+                result: String(c.result || ''),
+            }));
+            this.condLocked = conds.length > 0;
             /* v1.4.1.1：时长类型条目的数值固定 0、单位固定「天」（与类型选择同一口径） */
             if (String(this.form.valueType || '') === 'duration') {
                 this.form.amount = '0';
@@ -1013,9 +1115,53 @@ export default {
         },
         /* ── 其它候选 ─────────────────────────────────────────── */
         suggestFrom(key, q, cb) {
+            /* v1.4.1.6（需求）：位置走两段式 —— 别的字段仍是本地过滤 */
+            if (key === 'places') {
+                this.suggestPlaces(String(q || '').trim(), cb);
+                return;
+            }
             const kw = String(q || '').trim().toLowerCase();
             const arr = (this.candidates && this.candidates[key]) || [];
             cb(arr.filter((v) => !kw || String(v).toLowerCase().includes(kw)).slice(0, 20).map((v) => ({ value: v })));
+        },
+        /**
+         * v1.4.1.6（需求）：登记表单的位置候选。
+         *   · 光标刚进框（没输入）→ 只给「登记」这一类的位置（= 候选接口里的登记历史）；
+         *   · 开始输入 → 在当前实例里跨类型搜（瞬间 / 记事 / 待办 / 文章填过的也能搜到）。
+         * 本地命中先返回，网络结果到了再去重合并，输入过程中不会出现空列表跳变。
+         */
+        async suggestPlaces(q, cb) {
+            const local = (this.candidates && this.candidates.places) || [];
+            if (!q) {
+                cb(local.slice(0, 20).map((v) => ({ value: v })));
+                return;
+            }
+            const kw = q.toLowerCase();
+            if (this.placesCache[kw]) {
+                cb(this.placesCache[kw]);
+                return;
+            }
+            const localHit = local.filter((v) => String(v).toLowerCase().includes(kw)).slice(0, 20);
+            try {
+                const params = new URLSearchParams({ instanceId: this.instanceId || '', q });
+                const res = await fetchWithAuth(`/api/locations?${params.toString()}`);
+                const data = await res.json().catch(() => ({}));
+                const rows = Array.isArray(data) ? data : data.list || [];
+                const seen = new Set(localHit.map((v) => v.toLowerCase()));
+                const out = localHit.slice();
+                for (const v of rows) {
+                    const s = String(v || '').trim();
+                    if (!s || seen.has(s.toLowerCase())) continue;
+                    seen.add(s.toLowerCase());
+                    out.push(s);
+                    if (out.length >= 20) break;
+                }
+                const list = out.slice(0, 20).map((v) => ({ value: v }));
+                this.placesCache[kw] = list;
+                cb(list);
+            } catch (e) {
+                cb(localHit.map((v) => ({ value: v })));
+            }
         },
         /* ── 附件：选择文件 / 本地上传 / 链接提取 ──────────────── */
         onPickedFiles(files) {
@@ -1340,6 +1486,8 @@ export default {
                     quantity,
                     currency: this.form.currency === 'NONE' ? '' : (this.form.currency || ''),
                     tags: (this.form.tags || []).map((t) => trimText(t)).filter(Boolean),
+                    /* v1.4.1.4（需求）：标记 —— 后端写 markers 表 + reg_entry_markers 关联 */
+                    marker: trimText(this.form.marker),
                     attachments: this.form.attachments,
                     docNoteId: this.form.docNoteId,
                     /* v1.4.1.3：子清单组 / 条件判断（空数组 = 清空；编辑态也全量覆盖） */
@@ -1835,6 +1983,36 @@ export default {
 .reg-sub-del:hover {
     background: var(--el-color-danger-light-9);
     color: var(--el-color-danger);
+}
+/* v1.4.1.4：条件区块锁定态的占位（保持网格列宽不塌） */
+.reg-sub-del.is-placeholder {
+    display: inline-block;
+    cursor: default;
+}
+.reg-sub-del.is-placeholder:hover {
+    background: transparent;
+}
+/* v1.4.1.4：「条件判断已锁定」的胶囊提示 */
+.reg-cond-lock {
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 24px;
+    padding: 0 10px;
+    border-radius: 999px;
+    background: var(--el-fill-color-light);
+    color: var(--el-text-color-secondary);
+    font-size: 12px;
+}
+.reg-cond-table.is-locked .reg-sub-row :deep(.el-input__wrapper),
+.reg-cond-table.is-locked .reg-sub-row :deep(.el-select__wrapper) {
+    background: var(--el-fill-color-lighter);
+}
+/* v1.4.1.4：标记输入框前缀图标（与发布瞬间的标记一致） */
+.reg-marker-icon {
+    color: var(--el-text-color-placeholder);
+    font-size: 12px;
 }
 /* 子表格里的输入框保留细边框：这是行内表格，去掉边框就分不清哪一格是哪一格 */
 .reg-sub-row :deep(.el-input__wrapper),

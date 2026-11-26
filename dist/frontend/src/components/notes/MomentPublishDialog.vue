@@ -1292,6 +1292,10 @@ export default {
          *   空串 = 光标刚进输入框，给「最近的记录」；
          *   有内容 = 按关键字在数据表里查同类记录。
          * 只查当前账户 + 当前实例，与标签输入框同一套隔离口径。
+         *
+         * v1.4.1.6（需求）：两段式 —— 传 type=moment，
+         *   没输入时后端只给「瞬间」这一类的位置（不掺登记 / 记事 / 待办）；
+         *   一旦输入就跨类型搜整个实例，别处填过的同一地点也能搜到。
          */
         async queryLocation(queryString, cb) {
             const q = String(queryString || '').trim();
@@ -1301,7 +1305,7 @@ export default {
                 return;
             }
             try {
-                const params = new URLSearchParams({ instanceId: this.instanceId || '' });
+                const params = new URLSearchParams({ instanceId: this.instanceId || '', type: 'moment' });
                 if (q) params.set('q', q);
                 const res = await fetchWithAuth(`/api/notes/locations?${params.toString()}`);
                 const data = await res.json().catch(() => []);

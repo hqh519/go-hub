@@ -273,6 +273,29 @@
                         @change="onMoodWeatherChange"
                     />
                     <!--
+                        v1.4.1.4（需求）：天气行【后面】增加「位置」输入框 ——
+                        可手输 / 可查历史 / 可直选，数据统一进 locations 字典表
+                        （与瞬间、登记共用一套位置数据），随正文一起保存。
+                    -->
+                    <span v-if="note" class="me-loc-field">
+                        <el-autocomplete
+                            v-model="location"
+                            class="me-loc-ac"
+                            size="small"
+                            :fetch-suggestions="queryLocation"
+                            :placeholder="$t('notes.locationPlaceholder')"
+                            :trigger-on-focus="true"
+                            clearable
+                            maxlength="80"
+                            popper-class="me-loc-popper"
+                            @change="onLocationChange"
+                        >
+                            <template #prefix>
+                                <font-awesome-icon icon="location-dot" class="me-loc-icon" />
+                            </template>
+                        </el-autocomplete>
+                    </span>
+                    <!--
                         v1.4.1.1（需求）：天气按钮后面加「标记」输入框，直接复刻发布瞬间页那一套
                         （可手输、可查历史、单选）。标记本体统一进 markers 表，关联走 note_markers。
                         v1.4.1.2（需求）：标记栏移到编辑区末尾行的下方，这里不再显示。
@@ -396,7 +419,7 @@
                     样式与标签栏保持一致（同样的 padding / 胶囊标签 / 行高），
                     背景沿用编辑区（.me-body 已经铺了 --me-bg）。
                 -->
-                <div v-if="note && !extApiActive" class="me-marker-bar">
+                <div v-if="note && markerEnabled" class="me-marker-bar">
                     <span v-if="markerName" class="me-tag me-marker-chip">
                         <font-awesome-icon icon="highlighter" class="me-marker-chip-icon" />
                         <span class="me-marker-chip-text">{{ markerName }}</span>
@@ -4205,6 +4228,9 @@ export default {
             /** v1.4.1.2：标记输入框的草稿（提交后才写成 markerName） */
             markerInput: '',
             markerCache: {},
+            /** v1.4.1.4（需求）：位置（存 locations 字典表，可手输 / 可查历史） */
+            location: '',
+            locationCache: {},
             /** v1.4.1：编辑器设置弹窗（工具栏最后一格打开） */
             editorSettingsOpen: false,
             /** v1.3.9.1：导入模板弹窗 */
@@ -4577,6 +4603,24 @@ export default {
         historyEnabled() {
             return !this.extApiActive || this.api.history !== false;
         },
+        /**
+         * v1.4.1.4（需求）：标记栏的显隐 —— 记事默认显示；
+         * 外部模块（文章 / 待办）默认不显示，待办通过 api.marker = true 放出来。
+         */
+        markerEnabled() {
+            return !this.extApiActive || this.api.marker === true;
+        },
+        /** 标记候选的内容类型（笔记 = note，待办 = todo，文章 = article） */
+        markerKind() {
+            return String((this.api && this.api.markerKind) || 'note');
+        },
+        /**
+         * v1.4.1.6（需求）：位置候选的来源类型。
+         * 记事页是 note，待办（注入外部接口）传 todo —— 与 markerKind 同一套约定。
+         */
+        locationKind() {
+            return String((this.api && this.api.locationType) || 'note');
+        },
         /** 触屏设备（与瞬间发布页同一判据：三项取或） */
         isTouchDevice() {
             if (typeof window === 'undefined') return false;
@@ -4655,19 +4699,17 @@ export default {
             const now = new Date();
             const hm = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
             /*
-             * v1.3.5（需求）：按「离现在多远」逐级省略，别每次都把年月日铺满。
-             *   · 同一年 → 不显示年；
-             *   · 同一月 → 不显示月；
-             *   · 同一日 → 不显示日，只留时分。
-             * 用 MM-DD / DD 这种纯数字，中英文界面都不用额外词条。
+             * v1.4.1.4（需求）：标题栏下的保存时间按「离现在多远」逐级省略（记事与待办共用）：
+             *   · 同一天            → 只显示 时:分；
+             *   · 同一年、不同天    → 月/日 时:分（不同月也一样，不再显示年份）；
+             *   · 不同年            → yyyy/mm/dd 时:分。
+             * 统一用 / 分隔，中英文界面都不用额外词条。
              */
             const sameYear = d.getFullYear() === now.getFullYear();
-            const sameMonth = sameYear && d.getMonth() === now.getMonth();
-            const sameDay = sameMonth && d.getDate() === now.getDate();
+            const sameDay = sameYear && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
             if (sameDay) return hm;
-            if (sameMonth) return `${pad(d.getDate())} ${hm}`;
-            if (sameYear) return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${hm}`;
-            return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${hm}`;
+            if (sameYear) return `${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${hm}`;
+            return `${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${hm}`;
         },
         /**
          * 工具栏行解析（v1.3.1.1）。
@@ -5339,6 +5381,7 @@ export default {
                 this.weatherName = '';
                 this.markerName = '';
                 this.markerInput = '';
+                this.location = '';
                 this.editor?.commands.clearContent(true);
                 return;
             }
@@ -5352,6 +5395,8 @@ export default {
             // v1.4.1.1：标记（服务端从 note_markers 关联里取名称）
             this.markerName = String(note.markerName || '');
             this.markerInput = '';
+            /* v1.4.1.4：位置（服务端从 locations 字典解析出名称） */
+            this.location = String(note.location || '');
             const md = String(note.content || '');
             this.charCount = this.countChars(md);
             this.updatedAt = Number(note.updatedAt) || 0;
@@ -6461,7 +6506,7 @@ export default {
                 return;
             }
             try {
-                const params = new URLSearchParams({ instanceId: this.instanceId || '', kind: 'note' });
+                const params = new URLSearchParams({ instanceId: this.instanceId || '', kind: this.markerKind });
                 if (q) params.set('keyword', q);
                 const res = await fetchWithAuth(`/api/notes/markers?${params.toString()}`);
                 const data = await res.json().catch(() => []);
@@ -6500,6 +6545,46 @@ export default {
             this.markerName = '';
             this.markerInput = '';
             this.onMarkerChange();
+        },
+
+        /**
+         * v1.4.1.4（需求）：位置候选 —— 与瞬间 / 登记共用 locations 字典，
+         * 光标进框给最近的记录，敲字按关键字过滤；结果按查询词缓存。
+         *
+         * v1.4.1.6（需求）：两段式 —— 传当前模块的类型（记事 note / 待办 todo），
+         * 没输入时只给本模块的位置；一旦输入就跨类型搜整个实例。
+         * 缓存 key 带上类型，避免记事与待办在同一页面切换时串台。
+         */
+        async queryLocation(queryString, cb) {
+            const q = String(queryString || '').trim();
+            const kind = this.locationKind;
+            const key = `${kind}|${q.toLowerCase()}`;
+            if (this.locationCache[key]) {
+                cb(this.locationCache[key]);
+                return;
+            }
+            try {
+                const params = new URLSearchParams({ instanceId: this.instanceId || '', type: kind });
+                if (q) params.set('q', q);
+                const res = await fetchWithAuth(`/api/notes/locations?${params.toString()}`);
+                const data = await res.json().catch(() => []);
+                const rows = Array.isArray(data) ? data : data.list || [];
+                const list = rows
+                    .map((v) => (typeof v === 'string' ? v : (v && (v.name || v.value)) || ''))
+                    .filter((v) => String(v).trim())
+                    .slice(0, 20)
+                    .map((v) => ({ value: v }));
+                this.locationCache[key] = list;
+                cb(list);
+            } catch (e) {
+                cb([]);
+            }
+        },
+        /** 位置改了（手输失焦 / 选中候选 / 清空）→ 排一次保存 */
+        onLocationChange() {
+            this.location = String(this.location || '').trim();
+            this.markDirty();
+            this.scheduleSave();
         },
 
         /**
@@ -6589,6 +6674,8 @@ export default {
                     weatherName: this.weatherName,
                     // v1.4.1.1：笔记的「标记」（服务端只在字段给定时写，空串 = 清空）
                     markerName: this.markerName,
+                    /* v1.4.1.4：位置（空串 = 清空；服务端写 locations 字典 + locationId） */
+                    location: this.location,
                 });
                 this.version = Number(r?.version) || this.version + 1;
                 this.dirty = false;
@@ -11739,6 +11826,33 @@ export default {
 .me-meta-mood {
     flex: 0 0 auto;
     margin-left: 2px;
+}
+/*
+ * v1.4.1.4（需求）：天气行【后面】的位置输入框 ——
+ * 与元信息行同高、无边框（贴在这一行里，不额外占一行），宽度按内容自适应。
+ */
+.me-loc-field {
+    flex: 0 1 200px;
+    display: inline-flex;
+    align-items: center;
+    min-width: 120px;
+    max-width: 240px;
+}
+.me-loc-ac {
+    width: 100%;
+}
+.me-loc-field :deep(.el-input__wrapper) {
+    padding-left: 4px;
+    background: transparent;
+    box-shadow: none !important;
+}
+.me-loc-field :deep(.el-input__inner) {
+    font-size: 12px;
+    color: var(--el-text-color-secondary);
+}
+.me-loc-icon {
+    font-size: 11px;
+    opacity: 0.6;
 }
 /*
  * v1.4.1.2（需求）：标记栏从「标签栏上一行」移到编辑区末尾行下方。

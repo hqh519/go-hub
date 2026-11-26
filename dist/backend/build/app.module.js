@@ -38,6 +38,7 @@ const memo_controller_1 = require("./notes/memo.controller");
 const memo_service_1 = require("./notes/memo.service");
 const article_controller_1 = require("./article/article.controller");
 const article_service_1 = require("./article/article.service");
+const locations_controller_1 = require("./locations/locations.controller");
 let AppModule = class AppModule {
 };
 exports.AppModule = AppModule;
@@ -70,6 +71,7 @@ exports.AppModule = AppModule = __decorate([
             reg_controller_1.RegController,
             memo_controller_1.MemoController,
             article_controller_1.ArticleController,
+            locations_controller_1.LocationsController,
         ],
         providers: [
             settings_service_1.SettingsService,
