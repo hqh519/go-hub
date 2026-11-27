@@ -91,10 +91,17 @@
                             v1.4.1.3（需求）：条件判断的结果放在数值后面 —— 它在卡片上是一条
                             「结论」，与时间 / 地点 / 数值同属首行的摘要信息；放在标题或详情里
                             会被长文本挤掉，放在标签行又太靠下，扫一眼看不到。
+                            v1.4.1.9（需求）：结果值改为可点击，点开看「命中的是哪一组条件」。
                         -->
-                        <span v-if="item.verdict" class="reg-item-verdict" :title="$t('reg.condResult')">
+                        <button
+                            v-if="item.verdict"
+                            type="button"
+                            class="reg-item-verdict"
+                            :title="$t('reg.condDetailOpen')"
+                            @click.stop="openVerdict(item)"
+                        >
                             {{ item.verdict }}
-                        </span>
+                        </button>
                     </div>
 
                     <!-- v1.3.5.10：条目挪到时间行的下一行，并带上「上次 … / … 天前」 -->
@@ -294,6 +301,46 @@
                 <el-button size="small" type="primary" @click="breakdownVisible = false">{{ $t('common.close') }}</el-button>
             </template>
         </el-dialog>
+
+        <!--
+            v1.4.1.9（需求）：条件判断结果明细 —— 点卡片上的结果值弹出。
+            列出这个条目的全部判断条件（与登记表单 / 条目管理里定义的一致），
+            并把「实际命中的第一组」标出来，方便核对为什么得到这个结论。
+        -->
+        <el-dialog v-model="verdictVisible" :title="$t('reg.condDetailTitle')" width="480px" append-to-body>
+            <div v-if="verdictItem" class="reg-bd reg-vd">
+                <p class="reg-bd-hint">{{ $t('reg.condDetailHint') }}</p>
+                <div class="reg-vd-sum">
+                    <span>{{ $t('reg.condTotal', { v: fmtNum(verdictItem.total) }) }}</span>
+                    <strong>{{ verdictItem.verdict }}</strong>
+                </div>
+                <div class="reg-bd-row reg-bd-row--head reg-vd-row">
+                    <span>#</span>
+                    <span>{{ $t('reg.condOp') }}</span>
+                    <span>{{ $t('reg.condValue') }}</span>
+                    <span>{{ $t('reg.condResult') }}</span>
+                </div>
+                <div
+                    v-for="(c, ci) in (verdictItem.conditions || [])"
+                    :key="`vd-${ci}`"
+                    class="reg-bd-row reg-vd-row"
+                    :class="{ 'is-hit': ci === verdictHitIndex(verdictItem) }"
+                >
+                    <span>{{ ci + 1 }}</span>
+                    <span>{{ condOpLabel(c.op) }}</span>
+                    <span>{{ fmtNum(c.value) }}</span>
+                    <span class="reg-vd-result">
+                        {{ c.result }}
+                        <em v-if="ci === verdictHitIndex(verdictItem)">{{ $t('reg.condDetailMatched') }}</em>
+                    </span>
+                </div>
+                <p v-if="!(verdictItem.conditions || []).length" class="reg-bd-empty">{{ $t('reg.condEmpty') }}</p>
+                <p class="reg-vd-foot">{{ $t('reg.condDetailRule') }}</p>
+            </div>
+            <template #footer>
+                <el-button size="small" type="primary" @click="verdictVisible = false">{{ $t('common.close') }}</el-button>
+            </template>
+        </el-dialog>
     </section>
 </template>
 
@@ -358,6 +405,9 @@ export default {
             /* v1.4.1.4：数值明细弹窗 */
             breakdownVisible: false,
             breakdownItem: null,
+            /* v1.4.1.9：条件判断结果明细弹窗 */
+            verdictVisible: false,
+            verdictItem: null,
         };
     },
     computed: {
@@ -729,6 +779,42 @@ export default {
             this.breakdownItem = item || null;
             this.breakdownVisible = !!item;
         },
+        /* ── v1.4.1.9：条件判断结果明细 ─────────────────────────── */
+        openVerdict(item) {
+            this.verdictItem = item || null;
+            this.verdictVisible = !!item;
+        },
+        /** 单条条件是否命中（与后端 verdictOf 同一套六种运算符） */
+        condMatches(c, total) {
+            const v = Number(c && c.value) || 0;
+            const op = String((c && c.op) || '');
+            if (op === '>') return total > v;
+            if (op === '>=') return total >= v;
+            if (op === '=') return total === v;
+            if (op === '<=') return total <= v;
+            if (op === '<') return total < v;
+            if (op === '!=') return total !== v;
+            return false;
+        },
+        /**
+         * 实际命中的条件序号（-1 = 没命中）。
+         * v1.4.1.9：多条命中以**第一组**为准，与后端 verdictOf 完全一致。
+         */
+        verdictHitIndex(item) {
+            if (!item) return -1;
+            const total = Number(item.total) || 0;
+            const list = Array.isArray(item.conditions) ? item.conditions : [];
+            for (let i = 0; i < list.length; i += 1) {
+                if (!String(list[i].result || '').trim()) continue;
+                if (this.condMatches(list[i], total)) return i;
+            }
+            return -1;
+        },
+        condOpLabel(op) {
+            if (op === '=') return this.$t('reg.opEq');
+            if (op === '!=') return this.$t('reg.opNe');
+            return String(op || '');
+        },
         /** 数字展示：去掉浮点尾巴，最多 4 位小数 */
         fmtNum(v) {
             const n = Number(v);
@@ -1017,12 +1103,15 @@ export default {
 /*
  * v1.4.1.3：条件判断的结果胶囊 —— 贴在数值右侧，与数值同一行。
  * 用主色浅底（不是红绿）：结果文字本身没有「涨跌」含义，跟着数值的红绿走会误导。
+ * v1.4.1.9：改成可点击（点开看命中条件），所以补上按钮复位与 hover 反馈。
  */
 .reg-item-verdict {
     padding: 1px 8px;
+    border: none;
     border-radius: 999px;
     background: var(--el-color-primary-light-9);
     color: var(--el-color-primary);
+    font-family: inherit;
     font-size: 11px;
     font-weight: 600;
     line-height: 17px;
@@ -1030,6 +1119,59 @@ export default {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    cursor: pointer;
+    transition: background 0.15s, color 0.15s;
+}
+
+.reg-item-verdict:hover {
+    background: var(--el-color-primary-light-8);
+    color: var(--el-color-primary-dark-2);
+}
+
+/* v1.4.1.9：条件判断明细弹窗 */
+.reg-vd-sum {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin: 4px 0 6px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: var(--el-color-primary-light-9);
+    color: var(--el-text-color-regular);
+}
+
+.reg-vd-sum strong {
+    color: var(--el-color-primary);
+    font-size: 15px;
+}
+
+.reg-vd-row {
+    grid-template-columns: 28px minmax(0, 0.7fr) minmax(0, 0.9fr) minmax(0, 1.6fr);
+}
+
+.reg-vd-row.is-hit {
+    border-radius: 6px;
+    background: var(--el-color-primary-light-9);
+    color: var(--el-color-primary-dark-2);
+    font-weight: 600;
+}
+
+.reg-vd-result em {
+    margin-left: 6px;
+    padding: 0 6px;
+    border-radius: 999px;
+    background: var(--el-color-primary);
+    color: #fff;
+    font-size: 10px;
+    font-style: normal;
+    line-height: 16px;
+}
+
+.reg-vd-foot {
+    margin: 8px 0 0;
+    color: var(--el-text-color-placeholder);
+    font-size: 11px;
 }
 
 /* 条目行（时间行的下一行） */

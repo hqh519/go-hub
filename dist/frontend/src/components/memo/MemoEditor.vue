@@ -409,9 +409,19 @@
                     v-show="mode === 'wysiwyg' || mode === 'preview'"
                     :editor="editor"
                     class="me-wysiwyg"
-                    :class="{ 'is-readonly': mode === 'preview' }"
+                    :class="{ 'is-readonly': mode === 'preview', 'is-block-focus': blockFocusOn }"
                     @click="onPreviewClick"
                 />
+                <!--
+                    v1.4.1.9（需求）：聚焦块 —— 只突出当前块，其余块淡出。
+                    右下角给一个常驻的退出入口（Esc 也能退出），避免用户不知道
+                    「怎么回到正常视图」。
+                -->
+                <div v-if="blockFocusOn" class="me-focus-chip">
+                    <font-awesome-icon icon="crosshairs" />
+                    <span>{{ $t('memo.focusBlockOn') }}</span>
+                    <button type="button" @click="clearBlockFocus">{{ $t('memo.focusBlockExit') }}</button>
+                </div>
                 <div v-show="mode === 'source'" ref="sourceEl" class="me-source"></div>
 
                 <!--
@@ -943,6 +953,11 @@
                     <font-awesome-icon icon="eraser" class="me-ctx-icon" /><span>{{ $t('memo.gutterClearFormat') }}</span>
                 </button>
                 <div class="me-ctx-sep"></div>
+                <!-- v1.4.1.9（需求）：聚焦块 / 退出聚焦 -->
+                <button type="button" class="me-ctx-item" @click="gutterAction('focus')">
+                    <font-awesome-icon icon="crosshairs" class="me-ctx-icon" />
+                    <span>{{ isFocusedBlock(gutterMenu.pos) ? $t('memo.focusBlockExit') : $t('memo.focusBlock') }}</span>
+                </button>
                 <button type="button" class="me-ctx-item" @click="gutterAction('insertAfter')">
                     <font-awesome-icon icon="plus" class="me-ctx-icon" /><span>{{ $t('memo.gutterInsertAfter') }}</span>
                 </button>
@@ -1537,7 +1552,8 @@
 import { markRaw } from 'vue';
 import { Editor, EditorContent } from '@tiptap/vue-3';
 import { Node, Mark, Extension, mergeAttributes } from '@tiptap/core';
-import { NodeSelection, TextSelection } from '@tiptap/pm/state';
+import { NodeSelection, TextSelection, Plugin, PluginKey } from '@tiptap/pm/state';
+import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import StarterKit from '@tiptap/starter-kit';
 import Image from '@tiptap/extension-image';
 import TaskList from '@tiptap/extension-task-list';
@@ -1567,6 +1583,8 @@ import FileDetailUnified from '@/components/dashboard/FileDetailUnified.vue';
 import { loadFileDetail } from '@/utils/fileDetailLoader';
 import fetchWithAuth from '@/utils/fetchWithAuth';
 import { docToMd, mdToDoc, renderMarkdownSafe, plainTextOf } from '@/utils/markdown';
+/* v1.4.1.9：代码块复制改用全站统一的剪贴板工具（含移动端 http 环境的同步兜底） */
+import { copyText as copyToClipboard } from '@/utils/clipboard';
 import {
     saveNote,
     createNode as apiCreateNode,
@@ -1753,6 +1771,53 @@ const BlockAlign = Extension.create({
                     },
                 },
             },
+        ];
+    },
+});
+
+/**
+ * v1.4.1.9（需求）：聚焦块。
+ *
+ * 用 ProseMirror 的 node decoration 给目标顶层块加一个类，CSS 把其余顶层块淡出。
+ * 为什么不直接把别的块 display:none：
+ *   · 隐藏后光标还能用方向键走进去（看得见才怪）；
+ *   · 文档高度突变会让滚动位置乱跳、行号栏也要跟着重算。
+ * 淡出既保留了布局（滚动位置稳定），也让当前块成为唯一可读的内容。
+ *
+ * 插件 state 只存一个 pos；文档变更时用 mapping 平移，保证在块内打字不会丢聚焦。
+ */
+const blockFocusKey = new PluginKey('ghBlockFocus');
+const BlockFocus = Extension.create({
+    name: 'ghBlockFocus',
+    addProseMirrorPlugins() {
+        return [
+            new Plugin({
+                key: blockFocusKey,
+                state: {
+                    init: () => null,
+                    apply(tr, value) {
+                        const meta = tr.getMeta(blockFocusKey);
+                        if (meta !== undefined) {
+                            if (!meta || typeof meta.pos !== 'number') return null;
+                            return { pos: meta.pos };
+                        }
+                        if (!value) return null;
+                        if (!tr.docChanged) return value;
+                        return { pos: tr.mapping.map(value.pos, 1) };
+                    },
+                },
+                props: {
+                    decorations(state) {
+                        const v = blockFocusKey.getState(state);
+                        if (!v) return null;
+                        const node = state.doc.nodeAt(v.pos);
+                        if (!node) return null;
+                        return DecorationSet.create(state.doc, [
+                            Decoration.node(v.pos, v.pos + node.nodeSize, { class: 'me-focus-block' }),
+                        ]);
+                    },
+                },
+            }),
         ];
     },
 });
@@ -3312,6 +3377,24 @@ function applyBlockAlign(editor, align) {
  */
 const CODE_LANGS = ['text', 'js', 'ts', 'json', 'html', 'css', 'bash', 'sql', 'python', 'java', 'go', 'rust', 'yaml', 'markdown'];
 
+/**
+ * v1.4.1.9（需求）：代码块底色要跟编辑区背景（出厂 #C7EDCC）搭得上。
+ *
+ * 把画布色按比例往白色里调，得到同色系的浅底 —— 出厂绿会变成 #E6F7E8 一类的淡绿，
+ * 用户自定义背景（白 / 米 / 蓝）也能跟着得到协调的浅色，不会出现「绿底灰块」。
+ * ratio = 白色所占比例（0 = 原色，1 = 纯白）。
+ */
+function tintHex(hex, ratio) {
+    const h = String(hex || '').replace('#', '').trim();
+    if (!/^[0-9a-fA-F]{6}$/.test(h)) return '';
+    const n = parseInt(h, 16);
+    const mix = (c) => Math.round(c + (255 - c) * ratio);
+    const r = mix((n >> 16) & 255);
+    const g = mix((n >> 8) & 255);
+    const b = mix(n & 255);
+    return `#${[r, g, b].map((x) => x.toString(16).padStart(2, '0')).join('')}`;
+}
+
 const CodeBlockView = CodeBlock.extend({
     addNodeView() {
         return ({ node, editor, getPos }) => {
@@ -3462,7 +3545,7 @@ const CodeBlockView = CodeBlock.extend({
                  * 用签名判断是否需要重建 DOM：只有在「逻辑行数 / 每个逻辑行的视觉行数」
                  * 变化时才重建，普通输入（行数没变）不重排，避免每敲一个字都动行号列。
                  */
-                const sig = counts ? `w:${counts.join(',')}` : `n:${n}`;
+                const sig = (counts ? `w:${counts.join(',')}` : `n:${n}`) + `@${lh.toFixed(2)}`;
                 if (lines.dataset.sig !== sig) {
                     lines.dataset.sig = sig;
                     lines.innerHTML = '';
@@ -3480,6 +3563,12 @@ const CodeBlockView = CodeBlock.extend({
                             num.className = 'gh-cb-ln';
                             // 行号只标在逻辑行的第一视觉行；续行留空占位，保证与代码逐行对齐
                             num.textContent = v === 0 ? String(i + 1) : '';
+                            /*
+                             * v1.4.1.9（需求）：每一行的高度显式写成当前行高。
+                             * 只靠继承 line-height 时，字号一变（代码块默认字号可调）
+                             * 行号行高不会跟着重算，越往下错得越多。
+                             */
+                            sp.style.height = `${lh}px`;
                             sp.appendChild(lf);
                             sp.appendChild(num);
                             frag.appendChild(sp);
@@ -3515,6 +3604,20 @@ const CodeBlockView = CodeBlock.extend({
                     renderLines();
                 }, 120);
             };
+            /*
+             * v1.4.1.9（需求）：代码块字号变化（设置里调「代码块默认字号」/ 容器宽度变化）
+             * 只改样式、不发文档事务，scheduleLines 不会被触发，行号就停在旧行高上。
+             * 监听 pre 的尺寸变化补一次重排；行号本身是绝对定位的独立层，不会反过来触发。
+             */
+            let linesRO = null;
+            try {
+                if (typeof ResizeObserver !== 'undefined') {
+                    linesRO = new ResizeObserver(() => scheduleLines());
+                    linesRO.observe(pre);
+                }
+            } catch (e) {
+                /* 老环境没有 ResizeObserver 就算了，行号在下次输入时仍会重排 */
+            }
             const sync = () => {
                 const l = String(cur.attrs?.language || 'text') || 'text';
                 sel.value = CODE_LANGS.includes(l) ? l : 'text';
@@ -3554,24 +3657,30 @@ const CodeBlockView = CodeBlock.extend({
                 const text = code.textContent || '';
                 const done = () => {
                     copy.classList.add('is-ok');
-                    window.setTimeout(() => copy.classList.remove('is-ok'), 1200);
+                    copy.textContent = '已复制';
+                    window.setTimeout(() => {
+                        copy.classList.remove('is-ok');
+                        copy.textContent = '复制';
+                    }, 1200);
                 };
-                if (navigator.clipboard && navigator.clipboard.writeText) {
-                    navigator.clipboard.writeText(text).then(done).catch(done);
-                } else {
-                    try {
-                        const ta = document.createElement('textarea');
-                        ta.value = text;
-                        ta.style.cssText = 'position:fixed;left:-9999px';
-                        document.body.appendChild(ta);
-                        ta.select();
-                        document.execCommand('copy');
-                        document.body.removeChild(ta);
-                    } catch (e) {
-                        /* 忽略 */
-                    }
-                    done();
-                }
+                const fail = () => {
+                    copy.textContent = '失败';
+                    window.setTimeout(() => {
+                        copy.textContent = '复制';
+                    }, 1200);
+                };
+                /*
+                 * v1.4.1.9（修复「移动端复制不到内容」）：
+                 * 原来直接 writeText(...).catch(done) —— 权限被拒 / 非安全上下文
+                 * （自部署常见 http + 内网 IP）时 Promise 会 reject，但 catch 里照样
+                 * 把按钮打勾，看起来「复制成功」其实剪贴板是空的。
+                 * 现在统一走 utils/clipboard：Clipboard API 不可用就同步走
+                 * textarea + execCommand 兜底，只有真的写进去才算成功。
+                 */
+                copyToClipboard(text).then((ok) => {
+                    if (ok) done();
+                    else fail();
+                }).catch(fail);
             });
 
             return {
@@ -3591,6 +3700,17 @@ const CodeBlockView = CodeBlock.extend({
                      */
                     if (m.type === 'attributes') return true;
                     return m.target === wrap || m.target === bar || m.target === lines;
+                },
+                destroy() {
+                    /* v1.4.1.9：NodeView 销毁时收掉尺寸监听与未执行的 rAF */
+                    if (linesRO) {
+                        linesRO.disconnect();
+                        linesRO = null;
+                    }
+                    if (linesRaf) {
+                        cancelAnimationFrame(linesRaf);
+                        linesRaf = 0;
+                    }
                 },
             };
         };
@@ -4301,6 +4421,9 @@ export default {
             ...SVG_TBL_ICONS,
             /* v1.3.1.2：左侧行级栏菜单 */
             gutterMenu: { open: false, x: 0, y: 0, pos: 0, type: '' },
+            /* v1.4.1.9：块聚焦模式（只突出当前块） */
+            blockFocusOn: false,
+            blockFocusPos: 0,
             /** v1.3.3.2：左侧行号栏的每一行（按块矩形算出的绝对位置） */
             gutterRows: [],
             /** v1.3.9.1：光标当前所在的顶层块 pos —— 行号按钮用它显示 / 隐藏背景高亮 */
@@ -4386,6 +4509,8 @@ export default {
         styleVars() {
             const st = this.editorConfig?.styles || {};
             const v = (x, d) => (Number.isFinite(Number(x)) && Number(x) > 0 ? Number(x) : d);
+            /* v1.4.1.9：代码块底色/边线由编辑区背景派生（暗色下不覆盖，仍走 Element 变量） */
+            const codeTint = this.editorTheme === 'dark' ? '' : tintHex(this.editorBgColor, 0.55);
             return {
                 '--gh-h1-size': `${v(st.h1, 1.75)}em`,
                 '--gh-h2-size': `${v(st.h2, 1.45)}em`,
@@ -4394,8 +4519,15 @@ export default {
                 '--gh-h5-size': `${v(st.h5, 1)}em`,
                 '--gh-h6-size': `${v(st.h6, 0.94)}em`,
                 '--gh-line-height': `${v(st.lineHeight, 1.75)}`,
+                /* v1.4.1.8（需求）：普通文本 / 代码块默认字号（px，设置页里是整数） */
+                '--gh-text-size': `${v(st.textSize, 15)}px`,
+                '--gh-code-size': `${v(st.codeSize, 13)}px`,
                 /* v1.4.1（需求）：编辑区背景色；空 = 白天 #C7EDCC / 夜间跟随暗色 */
                 '--me-bg': this.editorBgColor,
+                /* v1.4.1.9（需求）：代码块浅底 / 操作栏 / 边线（同色系） */
+                '--gh-code-bg': codeTint || 'var(--el-fill-color-lighter)',
+                '--gh-code-bar-bg': (this.editorTheme === 'dark' ? '' : tintHex(this.editorBgColor, 0.34)) || 'var(--el-fill-color-light)',
+                '--gh-code-border': (this.editorTheme === 'dark' ? '' : tintHex(this.editorBgColor, 0.2)) || 'var(--el-border-color-lighter)',
             };
         },
         /**
@@ -4879,6 +5011,13 @@ export default {
         this.onKeydownGlobal = (e) => {
             // v1.3.2（需求）：Esc 收起所有编辑区浮层
             if (String(e.key) === 'Escape') {
+                /*
+                 * v1.4.1.9（需求）：聚焦块也归到这一处收尾。
+                 * 只挂在 editorProps.handleKeyDown 上不够 —— 点完行级栏菜单后焦点可能不在
+                 * 编辑器里，按键根本进不到 ProseMirror；而且 Esc 常被浮层先 preventDefault。
+                 * 放到 window 这一层，两种情况都能退出。
+                 */
+                if (this.blockFocusOn) this.clearBlockFocus();
                 this.closeRef();
                 this.closeSlash();
                 this.closeCtxMenu();
@@ -5316,6 +5455,8 @@ export default {
                     // v1.3.3.2：改为覆盖层定位（syncGutter），不再往文档里插 widget
                     // v1.3.1.1：段落 / 标题对齐（align 属性版）
                     BlockAlign,
+                    // v1.4.1.9（需求）：块聚焦（左栏块操作菜单里的「聚焦块」）
+                    BlockFocus,
                     // v1.5.0 引用类行内原子节点
                     NoteRef,
                     NoteEmbed,
@@ -5372,6 +5513,8 @@ export default {
              */
             if (id !== this._noteId) {
                 this._noteId = id;
+                /* v1.4.1.9：换篇后块位置全变了，聚焦状态必须清掉 */
+                if (this.blockFocusOn) this.clearBlockFocus();
                 if (this._folds) this._folds.clear();
                 if (this._listFolds) this._listFolds.clear();
                 if (this._foldStyleEl) this._foldStyleEl.textContent = '';
@@ -7184,6 +7327,50 @@ export default {
         closeGutter() {
             if (this.gutterMenu.open) this.gutterMenu = { ...this.gutterMenu, open: false };
         },
+        /* ── v1.4.1.9：块聚焦 ──────────────────────────────────── */
+        /** 聚焦某个顶层块：只突出它，其余块淡出；光标同时放进块里 */
+        setBlockFocus(pos) {
+            const ed = this.editor;
+            if (!ed) return;
+            const node = ed.state.doc.nodeAt(pos);
+            if (!node) return;
+            ed.view.dispatch(ed.state.tr.setMeta(blockFocusKey, { pos }));
+            this.blockFocusOn = true;
+            this.blockFocusPos = pos;
+            this.selectBlockAt(pos);
+        },
+        /** 当前块是否就是聚焦目标（块操作菜单据此显示「聚焦块 / 退出聚焦」） */
+        isFocusedBlock(pos) {
+            const ed = this.editor;
+            if (!ed) return false;
+            const cur = blockFocusKey.getState(ed.state);
+            return !!(cur && cur.pos === pos);
+        },
+        /** 退出聚焦（Esc / 右下角按钮 / 换篇时） */
+        clearBlockFocus() {
+            const ed = this.editor;
+            if (ed) {
+                try {
+                    ed.view.dispatch(ed.state.tr.setMeta(blockFocusKey, null));
+                } catch (e) {
+                    /* 编辑器已销毁时忽略 */
+                }
+            }
+            if (this.blockFocusOn) this.blockFocusOn = false;
+            this.blockFocusPos = 0;
+        },
+        /**
+         * v1.4.1.9：给页面层的 Esc 兜底用。
+         *
+         * layerStack 在捕获阶段就把 Esc 吃掉了（preventDefault + stopPropagation），
+         * 记事页里连 window 的 keydown 都收不到，所以「Esc 退出聚焦」必须由页面
+         * 的 emptyStackBack 回调转进来。返回 true = 这次 Esc 已被消费。
+         */
+        exitBlockFocusIfAny() {
+            if (!this.blockFocusOn) return false;
+            this.clearBlockFocus();
+            return true;
+        },
         /** 取当前块的 NodeSelection（块级原子节点用 NodeSelection，文本块用文本选区） */
         selectBlockAt(pos) {
             const ed = this.editor;
@@ -7209,6 +7396,13 @@ export default {
                 return;
             }
             this.selectBlockAt(pos);
+            /* v1.4.1.9：聚焦块 —— 只突出当前块，排除其余文本干扰；再点一次退出 */
+            if (action === 'focus') {
+                const cur = blockFocusKey.getState(ed.state);
+                if (cur && cur.pos === pos) this.clearBlockFocus();
+                else this.setBlockFocus(pos);
+                return;
+            }
             if (action === 'copy') {
                 try {
                     document.execCommand('copy');
@@ -10129,6 +10323,11 @@ export default {
                     return true;
                 }
             }
+            /* v1.4.1.9：聚焦块模式下 Esc 退出（放在最后，先让浮层 / 菜单吃掉 Esc） */
+            if (event.key === 'Escape' && this.blockFocusOn) {
+                this.clearBlockFocus();
+                return true;
+            }
             return false;
         },
 
@@ -10498,18 +10697,29 @@ export default {
         /**
          * v1.4.1.7（需求）：下级段落上的退格。
          *
-         * 非空段落先让原生往前删字符；段落已空再退格 → 删掉这段，
-         * 光标回到上一级（列表项正文）末尾。
+         * 非空段落先让原生往前删字符；段落已空再退格 → 删掉这段，光标回到上一行末尾。
+         *
+         * v1.4.1.8（需求：「光标回到上一级末尾」改为「光标回到上一行末尾」）：
+         * 一个列表项下面可以有好几行段落，删掉第 3 行时该落在第 2 行末尾，
+         * 而不是一路跳回列表项正文（第 1 行）末尾。所以这里取「前一个兄弟块」的末尾：
+         *   · 前一个是段落 → 该段落正文末尾（起点 +1 进正文 + 字数）；
+         *   · 前一个是子列表 → 列表闭合标记之前，交给 near(-1) 收到最后一项正文末尾。
          */
         backspaceChildParagraph() {
             const ctx = this.childParagraphContext();
             if (!ctx || !ctx.isEmpty) return false;
-            const { ed, $from, itemDepth, first } = ctx;
+            const { ed, $from, itemDepth, itemNode, childIndex } = ctx;
             const paraStart = $from.before();
             const paraEnd = $from.after();
-            /* 列表项内容起点就是第一个段落起点，它的文字末尾 = 起点 +1 + 字数 */
-            const firstStart = $from.before(itemDepth) + 1;
-            const end = firstStart + 1 + (first ? first.content.size : 0);
+            const itemStart = $from.before(itemDepth);
+            /* 兜底：没有上一个兄弟块时（理论上不会发生）落在列表项正文起点 */
+            let end = itemStart + 1;
+            if (childIndex > 0) {
+                let off = itemStart + 1;
+                for (let i = 0; i < childIndex - 1; i += 1) off += itemNode.child(i).nodeSize;
+                const prev = itemNode.child(childIndex - 1);
+                if (prev) end = prev.isTextblock ? off + 1 + prev.content.size : off + prev.nodeSize - 1;
+            }
             const tr = ed.state.tr;
             try {
                 tr.delete(paraStart, paraEnd);
@@ -13265,7 +13475,12 @@ export default {
      */
     padding: 14px 18px 80px 46px;
     min-height: 100%;
-    font-size: 15px;
+    /*
+     * v1.4.1.8（需求）：普通文本默认字号。
+     * 原来是写死的 15px，现在由设置里的 --gh-text-size 给；
+     * 标题仍是 em，会跟着这个基准一起缩放，层级比例不变。
+     */
+    font-size: var(--gh-text-size, 15px);
     /* v1.3.1.2：行高来自「样式设置」，没设置时还是 1.78 */
     line-height: var(--gh-line-height, 1.78);
     color: var(--el-text-color-primary);
@@ -13518,13 +13733,64 @@ export default {
     outline: none;
 }
 
-/* ── v1.3.3.3：代码块（带操作栏） ─────────────────────────────── */
-.me-wysiwyg :deep(.gh-codeblock) {
+/*
+ * v1.4.1.9（需求）：聚焦块。
+ * 只把目标顶层块保持清晰，其余块淡出 + 轻微模糊 —— 布局不动，
+ * 滚动位置与行号栏都不会跳；退出后立刻恢复原样。
+ */
+.me-wysiwyg.is-block-focus :deep(.gh-editor-content > *) {
+    opacity: 0.16;
+    filter: blur(0.5px);
+    transition: opacity 0.18s ease, filter 0.18s ease;
+}
+
+.me-wysiwyg.is-block-focus :deep(.gh-editor-content > .me-focus-block) {
+    opacity: 1;
+    filter: none;
+}
+
+/* 右下角常驻的退出入口（Esc 同样可退） */
+.me-focus-chip {
+    position: fixed;
+    right: 16px;
+    bottom: 16px;
+    z-index: 2410;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 10px 6px 12px;
+    border-radius: 999px;
+    background: var(--el-color-primary);
+    color: #fff;
+    font-size: 12px;
+    box-shadow: 0 6px 20px rgb(0 0 0 / 18%);
+}
+
+.me-focus-chip button {
+    padding: 3px 9px;
+    border: none;
+    border-radius: 999px;
+    background: rgb(255 255 255 / 0.22);
+    color: #fff;
+    font-family: inherit;
+    font-size: 11px;
+    cursor: pointer;
+}
+
+.me-focus-chip button:hover {
+    background: rgb(255 255 255 / 0.34);
+}
+
+/* ── v1.3.3.3：代码块（带操作栏） ─────────────────────────────── */.me-wysiwyg :deep(.gh-codeblock) {
     position: relative;
     margin: 0.7em 0;
-    border: 1px solid var(--el-border-color-lighter);
+    border: 1px solid var(--gh-code-border, var(--el-border-color-lighter));
     border-radius: 8px;
-    background: var(--el-fill-color-lighter);
+    /*
+     * v1.4.1.9（需求）：底色改成与编辑区背景同色系的浅色（由 styleVars 派生），
+     * 出厂 #C7EDCC 下是淡绿，不再是压在上面的中性灰块。
+     */
+    background: var(--gh-code-bg, var(--el-fill-color-lighter));
     overflow: hidden;
 }
 .me-wysiwyg :deep(.gh-editor-content .gh-cb-bar) {
@@ -13533,8 +13799,8 @@ export default {
     gap: 4px;
     height: 28px;
     padding: 0 6px;
-    border-bottom: 1px solid var(--el-border-color-lighter);
-    background: var(--el-fill-color-light);
+    border-bottom: 1px solid var(--gh-code-border, var(--el-border-color-lighter));
+    background: var(--gh-code-bar-bg, var(--el-fill-color-light));
     /* 亮色/深色都保持低对比，别抢代码的注意力 */
     font-size: 11px;
     color: var(--el-text-color-secondary);
@@ -13610,7 +13876,8 @@ export default {
     padding: 10px 16px 10px 36px;
     overflow-x: auto;
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-    font-size: 13px;
+    /* v1.4.1.8（需求）：代码块默认字号，设置页里可调（原来写死 13px） */
+    font-size: var(--gh-code-size, 13px);
     line-height: 1.6;
     /* 去掉原来 codeBlock 的灰底，外壳已经给了 */
     background: transparent;
@@ -13628,7 +13895,8 @@ export default {
     text-align: right;
     color: var(--el-text-color-placeholder);
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-    font-size: 11px;
+    /* v1.4.1.8：行号跟着代码字号等比缩放（13px → 11px 的原有比例） */
+    font-size: calc(var(--gh-code-size, 13px) * 0.85);
     opacity: 0.7;
     user-select: none;
     pointer-events: none;
@@ -13645,7 +13913,8 @@ export default {
     width: 12px;
     text-align: center;
     font-style: normal;
-    font-size: 10px;
+    /* v1.4.1.9（需求）：换行标识也跟着代码字号缩放（10/13 的原比例） */
+    font-size: calc(var(--gh-code-size, 13px) * 0.77);
     opacity: 0.55;
 }
 .me-wysiwyg :deep(.gh-codeblock.is-wrap .gh-cb-lf) {
@@ -13733,7 +14002,8 @@ export default {
     padding: 0;
     background: transparent;
     color: var(--el-text-color-primary);
-    font-size: 0.9em;
+    /* v1.4.1.8（需求）：预览模式的代码块同样按「代码块默认字号」渲染 */
+    font-size: var(--gh-code-size, 13px);
 }
 
 /* 链接 */

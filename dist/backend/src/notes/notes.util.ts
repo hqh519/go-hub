@@ -241,6 +241,14 @@ export interface EditorStyleSettings {
   h6: number;
   /** 正文行高（1.2 ~ 2.4） */
   lineHeight: number;
+  /**
+   * v1.4.1.8（需求）：普通文本默认字号（px）。
+   * 之前正文写死 15px，标题按 em 缩放；现在正文基准也能单独调，
+   * 标题的 em 关系不变 —— 改正文大小时标题跟着一起缩放，层级不会走样。
+   */
+  textSize: number;
+  /** v1.4.1.8（需求）：代码块默认字号（px）。行内代码仍按正文的 0.92em 跟随。 */
+  codeSize: number;
   /** v1.3.2：自定义 CSS（作用于编辑器正文区，选择器会自动加上作用域前缀） */
   customCss: string;
   /**
@@ -276,6 +284,8 @@ export const DEFAULT_EDITOR_STYLES: EditorStyleSettings = {
   h5: 1,
   h6: 0.94,
   lineHeight: 1.75,
+  textSize: 15,
+  codeSize: 13,
   customCss: DEFAULT_EDITOR_CUSTOM_CSS,
   bgColor: '',
 };
@@ -296,6 +306,13 @@ export function normalizeEditorStyles(raw: unknown): EditorStyleSettings {
     h5: num(o.h5, 0.8, 1.8, DEFAULT_EDITOR_STYLES.h5),
     h6: num(o.h6, 0.75, 1.6, DEFAULT_EDITOR_STYLES.h6),
     lineHeight: num(o.lineHeight, 1.2, 2.4, DEFAULT_EDITOR_STYLES.lineHeight),
+    /*
+     * v1.4.1.8（需求）：普通文本 / 代码块默认字号（px）。
+     * 下限保证还能看清，上限避免一行没几个字；小数四舍五入到 0.5 不必，
+     * 直接取整 —— 设置页里就是整数步进。
+     */
+    textSize: num(o.textSize, 10, 32, DEFAULT_EDITOR_STYLES.textSize),
+    codeSize: num(o.codeSize, 9, 28, DEFAULT_EDITOR_STYLES.codeSize),
     /*
      * v1.3.7：不再截断（用户要求取消长度限制）。
      * 空值视为「没配置过」，回落到出厂 CSS —— 设置页打开就能看到一份可用样板。

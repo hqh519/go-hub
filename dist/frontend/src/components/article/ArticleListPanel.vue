@@ -92,7 +92,18 @@
                                 <span v-for="t in item.tags.slice(0, 3)" :key="t" class="alp-tag">#{{ t }}</span>
                             </span>
                         </div>
-                        <p class="alp-excerpt">{{ item.excerpt || $t('article.noExcerpt') }}</p>
+                        <!--
+                            v1.4.1.9（需求）：待办简介里已完成的任务名加删除线。
+                            简介按 ` · ` 分段，与列表接口返回的 excerptTasks 按名称对应；
+                            非待办 / 手填摘要时没有对应关系，整段原样显示。
+                        -->
+                        <p v-if="excerptParts(item).length" class="alp-excerpt">
+                            <template v-for="(p, pi) in excerptParts(item)" :key="`ex-${pi}`">
+                                <span v-if="pi" class="alp-excerpt-sep"> · </span>
+                                <span :class="{ 'is-done': p.done }">{{ p.text }}</span>
+                            </template>
+                        </p>
+                        <p v-else class="alp-excerpt">{{ item.excerpt || $t('article.noExcerpt') }}</p>
                         <div class="alp-meta">
                             <span v-if="item.folderName" class="alp-meta-item alp-folder">
                                 <font-awesome-icon icon="folder" />{{ item.folderName }}
@@ -269,6 +280,22 @@ export default {
         this.reload();
     },
     methods: {
+        /**
+         * v1.4.1.9（需求）：把待办简介拆成「名称 + 是否已完成」的分段。
+         * 只有接口返回了 excerptTasks（= 简介来自正文任务名）才拆，
+         * 其余情况返回空数组，模板回落到整段纯文本。
+         */
+        excerptParts(item) {
+            const tasks = item && Array.isArray(item.excerptTasks) ? item.excerptTasks : [];
+            const text = String((item && item.excerpt) || '');
+            if (!tasks.length || !text) return [];
+            const doneMap = new Map();
+            for (const t of tasks) doneMap.set(String(t.name || ''), !!t.done);
+            return text.split(' · ').map((seg) => ({
+                text: seg,
+                done: doneMap.has(seg) && doneMap.get(seg) === true,
+            }));
+        },
         fmtTime(ts) {
             const n = Number(ts) || 0;
             if (!n) return '—';
@@ -717,6 +744,15 @@ export default {
     -webkit-line-clamp: 2;
     -webkit-box-orient: vertical;
     overflow: hidden;
+}
+/* v1.4.1.9：待办简介里已勾选的任务名加删除线（仍保持简介的次要色） */
+.alp-excerpt .is-done {
+    text-decoration: line-through;
+    text-decoration-thickness: 1px;
+    opacity: 0.72;
+}
+.alp-excerpt-sep {
+    opacity: 0.7;
 }
 .alp-meta {
     margin-top: 6px;

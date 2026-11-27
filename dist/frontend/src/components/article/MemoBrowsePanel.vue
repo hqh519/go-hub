@@ -176,11 +176,13 @@ export default {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
     gap: 10px;
+    min-width: 0;
 }
 .mbp-card {
     display: flex;
     flex-direction: column;
     gap: 6px;
+    min-width: 0;
     min-height: 116px;
     padding: 12px 13px;
     border: 1px solid var(--el-border-color-lighter);
@@ -226,6 +228,13 @@ export default {
     -webkit-line-clamp: 3;
     -webkit-box-orient: vertical;
     overflow: hidden;
+    /*
+     * v1.4.1.9：长串数字 / 英文没有空格可断，会把卡片撑得比栅格还宽
+     * （手机端实测 354px 的格子被撑到 420px，右侧文字直接出屏）。
+     * 允许任意位置断行，卡片宽度就始终跟着栅格走。
+     */
+    overflow-wrap: anywhere;
+    word-break: break-word;
 }
 .mbp-card-meta {
     margin-top: auto;

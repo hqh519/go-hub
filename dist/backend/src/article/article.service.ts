@@ -33,6 +33,7 @@ import {
   countTodoTasks,
   excerptOfArticle,
   todoNamesOfArticle,
+  todoNameItemsOfArticle,
   normalizeArticleStatus,
   normalizeArticleType,
 } from './article.util';
@@ -68,6 +69,8 @@ export type ArticleListItem = {
   coverName: string;
   /** v1.4.1.1：待办截止时间（0 = 未设），列表据此算「剩几天 / 剩几时」 */
   dueAt: number;
+  /** v1.4.1.9：简介里出现的任务名与完成状态（仅待办、且简介来自任务名时非空） */
+  excerptTasks: Array<{ name: string; done: boolean }>;
   createdAt: number;
   updatedAt: number;
   publishedAt: number;
@@ -386,12 +389,20 @@ export class ArticleService {
         String(r.excerpt || '').trim() ||
         (String(r.type || type) === 'todo' ? todoNamesOfArticle(r.content, 140) : '') ||
         excerptOfArticle(r.content, 140);
+      /*
+       * v1.4.1.9：简介来自正文任务名时，把「名称 + 是否勾选」一并带上，
+       * 前端据此给已完成的待办名加删除线。手填过摘要就没有对应关系，给空数组。
+       */
+      const excerptTasks = !String(r.excerpt || '').trim() && String(r.type || type) === 'todo'
+        ? todoNameItemsOfArticle(r.content)
+        : [];
       const folderIdOf = String(r.folderId || '');
       return {
         id,
         type: String(r.type || type),
         title: String(r.title || ''),
         excerpt,
+        excerptTasks,
         folderId: folderIdOf,
         folderName: folderIdOf ? folderMap.get(folderIdOf) || '' : '',
         status: String(r.status || 'draft'),

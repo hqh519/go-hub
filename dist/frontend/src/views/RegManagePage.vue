@@ -400,10 +400,10 @@
                     </template>
                 </div>
 
-                <!-- v1.3.5.10：图表类型切换（圆环 / 条形 / 雷达需要≥2个图例项） -->
+                <!-- v1.3.5.10：图表类型切换（统计图表只保留趋势形态：柱形 / 折线） -->
                 <div class="reg-chart-switch is-under-legend">
                     <button
-                        v-for="c in availableChartTypes"
+                        v-for="c in chartTypes"
                         :key="c.value"
                         type="button"
                         class="reg-chart-tab"
@@ -448,6 +448,52 @@
                     <span v-for="b in chartDiffRows" :key="'d' + b.key" class="reg-legend-item">
                         {{ shortKey(b.key) }}：{{ b.diff === undefined ? '—' : (b.diff >= 0 ? '+' : '') + fmt(b.diff) }}
                         <em v-if="b.pct !== null && b.pct !== undefined">({{ b.pct >= 0 ? '+' : '' }}{{ b.pct.toFixed(1) }}%)</em>
+                    </span>
+                </div>
+            </div>
+
+            <!--
+                v1.4.1.9（需求）：分布图表 —— 从「统计图表」里把圆环 / 条形 / 雷达拆出来，
+                放在统计图表下方作为独立区域；形态切换只作用于本区域，与上方趋势图互不影响。
+            -->
+            <div class="reg-chart-card reg-dist-card">
+                <div class="reg-chart-head">
+                    <span class="reg-chart-title">{{ $t('reg.distTitle') }}</span>
+                    <span class="reg-chart-sub">{{ $t('reg.distSub') }}</span>
+                </div>
+
+                <div class="reg-chart-switch is-under-legend is-dist">
+                    <button
+                        v-for="c in distChartTypes"
+                        :key="`dist-${c.value}`"
+                        type="button"
+                        class="reg-chart-tab"
+                        :class="{ 'is-active': distChartType === c.value }"
+                        :title="$t(c.label)"
+                        @click="distChartType = c.value"
+                    >
+                        <font-awesome-icon :icon="c.icon" />
+                    </button>
+                </div>
+
+                <div v-if="!distHasData" class="reg-chart-empty">{{ $t('reg.noData') }}</div>
+                <div v-else class="reg-chart-scroll">
+                    <div class="reg-chart-canvas" :style="distCanvasStyle">
+                        <component
+                            :is="distChartKind"
+                            :data="distPayload"
+                            :options="distOptions"
+                            :plugins="distPlugins"
+                        />
+                    </div>
+                </div>
+
+                <div v-if="distHasData && !distIsSeries && distLegend.length" class="reg-chart-legend is-color">
+                    <span v-for="(s, si) in distLegend" :key="`dl-${si}`" class="reg-legend-item is-rich">
+                        <i class="reg-cond-dot" :style="{ background: s.color }"></i>
+                        <b class="reg-legend-name">{{ s.name }}</b>
+                        <em>{{ fmt(s.total) }}{{ chartUnit ? ' ' + chartUnit : '' }}</em>
+                        <span v-if="s.count !== null" class="reg-legend-count">{{ $t('reg.entryCount', { n: s.count }) }}</span>
                     </span>
                 </div>
             </div>
@@ -530,7 +576,20 @@
                 </div>
                 <div class="reg-item-field">
                     <span>{{ $t('reg.fieldUnit') }}</span>
-                    <el-input v-model="itemForm.unit" size="small" maxlength="24" />
+                    <!--
+                        v1.4.1.8（需求）：类型 = 时长时，单位也只能在「时」「天」里选，
+                        与登记表单里的时长口径一致（选「时」按小时算、选「天」按天算）。
+                    -->
+                    <el-select
+                        v-if="itemForm.valueType === 'duration'"
+                        v-model="itemForm.unit"
+                        size="small"
+                        class="reg-full"
+                    >
+                        <el-option :label="$t('reg.durHour')" value="时" />
+                        <el-option :label="$t('reg.durDay')" value="天" />
+                    </el-select>
+                    <el-input v-else v-model="itemForm.unit" size="small" maxlength="24" />
                 </div>
                 <div class="reg-item-field">
                     <span>{{ $t('reg.fieldPortion') }}</span>
@@ -687,11 +746,14 @@ export default {
                 derive: null, compare: null,
                 chart: { labels: [], datasets: [] },
             },
-            /* 趋势图可切换形态 */
+            /* v1.4.1.9：趋势图（统计图表）与分布图（圆环 / 条形 / 雷达）各自独立切换形态 */
             chartType: 'bar',
+            distChartType: 'doughnut',
             chartTypes: [
                 { value: 'bar', label: 'reg.chartBar', icon: 'chart-bar' },
                 { value: 'line', label: 'reg.chartLine', icon: 'chart-line' },
+            ],
+            distChartTypes: [
                 { value: 'doughnut', label: 'reg.chartDonut', icon: 'chart-pie' },
                 { value: 'hbar', label: 'reg.chartHBar', icon: 'align-left' },
                 { value: 'radar', label: 'reg.chartRadar', icon: 'spider' },
@@ -751,13 +813,6 @@ export default {
         canAddLegend() {
             return !!this.trackerFilter && this.legends.length < 5;
         },
-        /*
-         * v1.4.1.1（需求）：圆环 / 条形 / 雷达在没有自定义图例时也要能画 ——
-         * 这时分类轴换成「最近 6 个周期」，不再要求至少两条图例。
-         */
-        availableChartTypes() {
-            return this.chartTypes;
-        },
         /** 默认项 = 总范围本身（类型 + 条目 + 时间 + 人物 / 地点 / 标签） */
         defaultTraceText() {
             const bits = [];
@@ -813,12 +868,19 @@ export default {
             const t = this.mergeTarget && this.trackers.find((x) => x.id === this.mergeTarget.id);
             return t ? this.mergeCandidatesFor(t) : [];
         },
+
         chartKind() {
-            const map = { bar: 'Bar', line: 'Line', doughnut: 'Doughnut', hbar: 'Bar', radar: 'Radar', hist: 'Bar' };
-            return map[this.chartType] || 'Bar';
+            return this.kindOf(this.chartType);
         },
+        distChartKind() {
+            return this.kindOf(this.distChartType);
+        },
+
         isSeriesChart() {
-            return this.chartType === 'bar' || this.chartType === 'line';
+            return this.isSeriesType(this.chartType);
+        },
+        distIsSeries() {
+            return this.isSeriesType(this.distChartType);
         },
         /** 图表口径的单位（来自第 1 条图例的条目，卡片单位另算） */
         chartUnit() {
@@ -856,34 +918,23 @@ export default {
                 })
                 .slice(-3);
         },
-        /** 图例条件（悬停 tooltip 之外再列一遍，避免只看「项1」猜不到） */
+
         chartConditions() {
-            if (!this.isSeriesChart) return [];
-            const ds = (this.stats.chart && this.stats.chart.datasets) || [];
-            return ds.map((d) => `${d.name}：${d.condition}`);
+            return this.conditionsOf(this.chartType);
         },
+        distConditions() {
+            return this.conditionsOf(this.distChartType);
+        },
+
         chartHasData() {
-            const st = this.stats || {};
-            const sets = (st.chart && st.chart.datasets) || [];
-            if (this.isSeriesChart) {
-                /* 有标签但一条数据都没有时也算空（例如横轴切到「起始时间」而记录都没填） */
-                return sets.length > 0 && sets.some((d) => Number(d.count) > 0);
-            }
-            /*
-             * v1.4.1.1（需求）：没有自定义图例时，圆环 / 条形 / 雷达改用「最近 6 个周期」，
-             * 这时只要周期轴有桶就出图，不再要求「至少两个系列」。
-             */
-            if (this.periodAxis) return true;
-            /* 多个自定义图例时：统计的是「图例项 × 数据源」，至少要两个系列 */
-            return this.seriesCount >= 2 && sets.some((d) => Math.abs(Number(d.total) || 0) > 0);
+            return this.hasDataOf(this.chartType);
         },
+        distHasData() {
+            return this.hasDataOf(this.distChartType);
+        },
+
         chartSub() {
-            const st = this.stats || {};
-            const axisLabel = this.$t((this.axisOptions.find((a) => a.value === this.axisX) || this.axisOptions[0]).label);
-            const hint = this.$t('reg.axisXHint', { field: axisLabel });
-            if (!this.isSeriesChart) return hint;
-            const n = ((st.chart && st.chart.labels) || []).length;
-            return `${hint} · ${this.$t('reg.trendSub', { n })}`;
+            return this.subOf(this.chartType);
         },
         /** 图例项名称（含默认项）—— 圆环 / 条形 / 雷达的类别 */
         seriesNames() {
@@ -925,9 +976,136 @@ export default {
             }
             return out;
         },
-        /** 图表下方那片颜色方块图例（圆环 / 条形 / 雷达用）：名称 + 合计 + 条数 */
+
         seriesLegend() {
-            if (this.isSeriesChart) return [];
+            return this.legendOf(this.chartType);
+        },
+        distLegend() {
+            return this.legendOf(this.distChartType);
+        },
+
+
+        chartCanvasStyle() {
+            return this.canvasStyleOf(this.chartType);
+        },
+        distCanvasStyle() {
+            return this.canvasStyleOf(this.distChartType);
+        },
+
+        chartPayload() {
+            return this.payloadOf(this.chartType);
+        },
+        distPayload() {
+            return this.payloadOf(this.distChartType);
+        },
+
+        chartOptions() {
+            return this.optionsOf(this.chartType);
+        },
+        distOptions() {
+            return this.optionsOf(this.distChartType);
+        },
+        distPlugins() {
+            return this.pluginsOf(this.distChartType);
+        },
+        instanceId() {
+            try { return localStorage.getItem('gohub_instance_id') || ''; } catch (e) { return ''; }
+        },
+        /** v1.4.1：当前实例在列表里的序号（0 = 默认实例，不显示徽标） */
+        instanceSeq() {
+            const cur = String(this.instanceId || '');
+            if (!cur) return 0;
+            const idx = this.instances.findIndex((i) => String(i.id) === cur);
+            return idx >= 0 ? idx + 1 : 0;
+        },
+        instanceBadgeStyle() {
+            const n = this.instanceSeq;
+            if (!n) return null;
+            const circled = ['①', '②', '③', '④', '⑤', '⑥', '⑦', '⑧', '⑨', '⑩', '⑪', '⑫', '⑬', '⑭', '⑮', '⑯', '⑰', '⑱', '⑲', '⑳'];
+            const text = n <= circled.length ? circled[n - 1] : `(${n})`;
+            return { '--instance-seq': `"${text}"` };
+        },
+    },
+    mounted() {
+        this.syncNarrow();
+        /* v1.3.6：图例项设置默认展开（不再因为窄屏收起） */
+        this.legendOpen = true;
+        window.addEventListener('resize', this.onResize);
+        /* v1.3.6：移动端点图表外任意位置，收起已弹出的数据提示 */
+        document.addEventListener('pointerdown', this.hideChartTooltip, true);
+        this.loadCandidates();
+        /* v1.4.1：顶部栏的实例序号 —— 与其它后台页一致，取不到就当默认实例 */
+        this.fetchInstances();
+        /* v1.3.6：支持 /reg?tracker=条目名（发布页点条目跳转过来） */
+        this.initTrackers();
+        this.loadReports();
+        this.$nextTick(this.measureChartBox);
+    },
+    watch: {
+        /* 窄屏 / 宽屏切换：日期值互搬，避免筛选看起来被清空 */
+        narrow() {
+            this.syncRangeBetweenModes();
+        },
+        /**
+         * v1.4.1.8（需求）：条目类型改成「时长」时，单位只能是「时」「天」。
+         * 原来单位是别的写法（比如「次」「小时」）或者空着，切过来时归一：
+         * 「小时 / 时 / h / hour」都算小时口径 →「时」，其余回落「天」
+         * （与后端 durationUnitOf 的判定一致，统计结果不会因归一而变）。
+         */
+        'itemForm.valueType'(next, prev) {
+            if (next !== 'duration' || prev === 'duration') return;
+            const u = String(this.itemForm.unit || '').trim().toLowerCase();
+            const isHour = u === '时' || u === '小时' || u === 'h' || u === 'hour' || u === 'hours';
+            this.itemForm.unit = isHour ? '时' : '天';
+        },
+    },
+    beforeUnmount() {
+        window.removeEventListener('resize', this.onResize);
+        document.removeEventListener('pointerdown', this.hideChartTooltip, true);
+    },
+    methods: {
+        /* ── v1.4.1.9：图表区域参数化入口（必须是 methods，带参数的计算函数放 computed 会被当成值求值） ── */
+        /* v1.4.1.9（需求）：图表拆成「统计图表（柱形/折线）」与「分布图表（圆环/条形/雷达）」两个区域，
+           下面这些 kindOf / xxxOf(type) 是两套区域共用的计算入口。 */
+        kindOf(type) {
+            const map = { bar: 'Bar', line: 'Line', doughnut: 'Doughnut', hbar: 'Bar', radar: 'Radar', hist: 'Bar' };
+            return map[type] || 'Bar';
+        },
+        isSeriesType(type) {
+            return type === 'bar' || type === 'line';
+        },
+        /** 图例条件（悬停 tooltip 之外再列一遍，避免只看「项1」猜不到） */
+        conditionsOf(type) {
+            if (!this.isSeriesType(type)) return [];
+            const ds = (this.stats.chart && this.stats.chart.datasets) || [];
+            return ds.map((d) => `${d.name}：${d.condition}`);
+        },
+        hasDataOf(type) {
+            const st = this.stats || {};
+            const sets = (st.chart && st.chart.datasets) || [];
+            if (this.isSeriesType(type)) {
+                /* 有标签但一条数据都没有时也算空（例如横轴切到「起始时间」而记录都没填） */
+                return sets.length > 0 && sets.some((d) => Number(d.count) > 0);
+            }
+            /*
+             * v1.4.1.1（需求）：没有自定义图例时，圆环 / 条形 / 雷达改用「最近 6 个周期」，
+             * 这时只要周期轴有桶就出图，不再要求「至少两个系列」。
+             */
+            if (this.periodAxis) return true;
+            /* 多个自定义图例时：统计的是「图例项 × 数据源」，至少要两个系列 */
+            return this.seriesCount >= 2 && sets.some((d) => Math.abs(Number(d.total) || 0) > 0);
+        },
+        subOf(type) {
+            const st = this.stats || {};
+            const axisLabel = this.$t((this.axisOptions.find((a) => a.value === this.axisX) || this.axisOptions[0]).label);
+            const hint = this.$t('reg.axisXHint', { field: axisLabel });
+            if (!this.isSeriesType(type)) return hint;
+            const n = ((st.chart && st.chart.labels) || []).length;
+            return `${hint} · ${this.$t('reg.trendSub', { n })}`;
+        },
+        /** 图表下方那片颜色方块图例（圆环 / 条形 / 雷达用）：名称 + 合计 + 条数 */
+        legendOf(type) {
+            if (this.isSeriesType(type)) return [];
             /* v1.4.1.1：周期模式下，色块图例列的是这 6 个周期（没有「条数」） */
             if (this.periodAxis) {
                 return this.periodAxis.map((p, i) => ({
@@ -948,9 +1126,9 @@ export default {
          * v1.3.6：在数值 0 处画一条深色虚线（网格层之上、数据之下）。
          * 柱形 / 折线画水平线，条形图画垂直线；圆环 / 雷达不涉及坐标轴。
          */
-        chartPlugins() {
-            if (!['bar', 'line', 'hbar'].includes(this.chartType)) return [];
-            const horizontal = this.chartType === 'hbar';
+        pluginsOf(type) {
+            if (!['bar', 'line', 'hbar'].includes(type)) return [];
+            const horizontal = type === 'hbar';
             /* 暗色主题下深灰线会融进背景，改为浅灰；亮色主题仍用深灰 */
             const dark = !!(this.$store && this.$store.getters && this.$store.getters.useDarkMode);
             const color = dark ? 'rgba(226, 232, 240, 0.8)' : 'rgba(51, 65, 85, 0.9)';
@@ -983,8 +1161,8 @@ export default {
                 },
             }];
         },
-        chartCanvasStyle() {
-            if (!this.isSeriesChart) return {};
+        canvasStyleOf(type) {
+            if (!this.isSeriesType(type)) return {};
             const labels = (this.stats.chart && this.stats.chart.labels) || [];
             const series = ((this.stats.chart && this.stats.chart.datasets) || []).length || 1;
             const per = this.narrow
@@ -995,11 +1173,10 @@ export default {
             const width = Math.max(base, Math.min(8000, need));
             return { width: `${width}px` };
         },
-        chartPayload() {
+        payloadOf(type) {
             const unit = this.chartUnit;
             const tag = unit ? `（${unit}）` : '';
             const valueLabel = this.$t(this.axisY === 'quantity' ? 'reg.axisYQuantity' : 'reg.axisYValue') + tag;
-            const type = this.chartType;
             const colors = REG_CHART_COLORS;
             const sets = (this.stats.chart && this.stats.chart.datasets) || [];
             const names = sets.map((d) => String(d.name || ''));
@@ -1097,7 +1274,7 @@ export default {
                 datasets,
             };
         },
-        chartOptions() {
+        optionsOf(type) {
             const textColor = '#64748B';
             const fontSize = this.narrow ? 10 : 12;
             const unit = this.metricUnit;
@@ -1116,7 +1293,7 @@ export default {
                 padding: 10,
                 cornerRadius: 8,
                 displayColors: true,
-                callbacks: this.isSeriesChart
+                callbacks: this.isSeriesType(type)
                     ? {
                         /* v1.3.5.8：tooltip 里给出完整筛选条件（语文考试成绩 · 发生人=小红） */
                         label: (ctx) => {
@@ -1142,7 +1319,7 @@ export default {
                     tooltip: tooltipBase,
                 },
             };
-            if (this.chartType === 'doughnut') {
+            if (type === 'doughnut') {
                 return {
                     ...base,
                     cutout: '64%',
@@ -1166,7 +1343,7 @@ export default {
                     },
                 };
             }
-            if (this.chartType === 'radar') {
+            if (type === 'radar') {
                 return {
                     ...base,
                     plugins: {
@@ -1215,7 +1392,7 @@ export default {
                     },
                 };
             }
-            const horizontal = this.chartType === 'hbar';
+            const horizontal = type === 'hbar';
             const categoryAxis = {
                 /* 折线图默认把点贴在绘图区边缘，只有一个时间桶时会挤在最左侧；
                    加 offset 让每个桶都占一条"带"，柱形与折线的位置也一致 */
@@ -1238,8 +1415,8 @@ export default {
                     : {
                         color: textColor,
                         font: { size: fontSize },
-                        autoSkip: this.isSeriesChart ? false : true,
-                        maxTicksLimit: this.isSeriesChart ? undefined : (this.narrow ? 5 : 8),
+                        autoSkip: this.isSeriesType(type) ? false : true,
+                        maxTicksLimit: this.isSeriesType(type) ? undefined : (this.narrow ? 5 : 8),
                     },
             };
             const valueAxis = {
@@ -1274,50 +1451,6 @@ export default {
                 scales: horizontal ? { x: valueAxis, y: categoryAxis } : { x: categoryAxis, y: valueAxis },
             };
         },
-        instanceId() {
-            try { return localStorage.getItem('gohub_instance_id') || ''; } catch (e) { return ''; }
-        },
-        /** v1.4.1：当前实例在列表里的序号（0 = 默认实例，不显示徽标） */
-        instanceSeq() {
-            const cur = String(this.instanceId || '');
-            if (!cur) return 0;
-            const idx = this.instances.findIndex((i) => String(i.id) === cur);
-            return idx >= 0 ? idx + 1 : 0;
-        },
-        instanceBadgeStyle() {
-            const n = this.instanceSeq;
-            if (!n) return null;
-            const circled = ['①', '②', '③', '④', '⑤', '⑥', '⑦', '⑧', '⑨', '⑩', '⑪', '⑫', '⑬', '⑭', '⑮', '⑯', '⑰', '⑱', '⑲', '⑳'];
-            const text = n <= circled.length ? circled[n - 1] : `(${n})`;
-            return { '--instance-seq': `"${text}"` };
-        },
-    },
-    mounted() {
-        this.syncNarrow();
-        /* v1.3.6：图例项设置默认展开（不再因为窄屏收起） */
-        this.legendOpen = true;
-        window.addEventListener('resize', this.onResize);
-        /* v1.3.6：移动端点图表外任意位置，收起已弹出的数据提示 */
-        document.addEventListener('pointerdown', this.hideChartTooltip, true);
-        this.loadCandidates();
-        /* v1.4.1：顶部栏的实例序号 —— 与其它后台页一致，取不到就当默认实例 */
-        this.fetchInstances();
-        /* v1.3.6：支持 /reg?tracker=条目名（发布页点条目跳转过来） */
-        this.initTrackers();
-        this.loadReports();
-        this.$nextTick(this.measureChartBox);
-    },
-    watch: {
-        /* 窄屏 / 宽屏切换：日期值互搬，避免筛选看起来被清空 */
-        narrow() {
-            this.syncRangeBetweenModes();
-        },
-    },
-    beforeUnmount() {
-        window.removeEventListener('resize', this.onResize);
-        document.removeEventListener('pointerdown', this.hideChartTooltip, true);
-    },
-    methods: {
         /* ── v1.4.1 顶部栏：实例 ───────────────────────────── */
         async fetchInstances() {
             try {
@@ -1490,11 +1623,23 @@ export default {
                 && String(x.portion || '') === String(t.portion || ''));
         },
         openItemEdit(t) {
+            /*
+             * v1.4.1.8（需求）：时长条目的单位只能是「时」「天」。
+             * 老条目可能存着「小时 / h / hour」这类写法，下拉框里没有对应项会显示空白，
+             * 这里先按后端同一套判定归一（hour 类 →「时」，其余 →「天」）；
+             * 用户不改单位直接保存时写回的也是归一值，语义与统计口径都不变。
+             */
+            const valueType = t.valueType || 'flow';
+            let unit = t.unit || '';
+            if (String(valueType) === 'duration') {
+                const u = String(unit).trim().toLowerCase();
+                unit = (u === '时' || u === '小时' || u === 'h' || u === 'hour' || u === 'hours') ? '时' : '天';
+            }
             this.itemForm = {
                 id: t.id,
                 name: t.name || '',
-                valueType: t.valueType || 'flow',
-                unit: t.unit || '',
+                valueType,
+                unit,
                 portion: t.portion || '',
                 /* v1.4.1.2：条目描述 */
                 desc: t.desc || '',

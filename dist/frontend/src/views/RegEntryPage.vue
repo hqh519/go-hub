@@ -3,12 +3,14 @@
         v1.4.1.3 登记提交页（独立页面）
         ----------------------------------------------------------------------------
         需求：登记表单从弹窗改成独立页面（/reg/new、/reg/edit/:id）。
-        字段顺序沿用原来的参考图：标题 / 详情 / 三个时间 / 条目 / 描述 /
-        类型·性质 / 数值·份量 / 单位·分母·币种 / 条件判断 / 标记 / 发生人·关联人 / 标签 / 位置，
+        字段顺序沿用原来的参考图：标题 / 详情 / 条目 / 描述 /
+        类型·性质 / 数值·份量 / 单位·分母·币种 / 条件判断 / 三个时间 / 发生人·关联人 / 标签 / 位置 / 标记，
         这一版新增两块：
           · 子清单组（名称 / 性质 / 数值 / 份量，可无限添加，一起计入总数值）；
-          · 条件判断（条件 / 判断值 / 结果，可无限添加，命中结果在「我的发布」显示）。
+          · 条件判断（条件 / 判断值 / 结果，可无限添加，命中结果在「我的发布」显示；
+            只有第一次创建条目时可设置，之后锁定，改到条目管理里改）。
         v1.4.1.7（需求）：标记挪到「条件判断」下一行、位置挪到「标签」下一行。
+        v1.4.1.8（需求）：三个时间挪到「发生人·关联人」上一行、标记挪到「位置」下一行（表单最后一项）。
         页面骨架与文章编辑页一致：顶栏（页面切换 + 返回 + 保存）+ 可滚动正文。
     -->
     <div class="rep-page">
@@ -58,47 +60,6 @@
                         :autosize="{ minRows: 2 }"
                         maxlength="1000"
                         :placeholder="$t('reg.fieldDetailPh')"
-                    />
-                </div>
-
-                <!-- 发生时间 / 起始时间 / 截止时间 -->
-                <div class="reg-cell reg-span-2">
-                    <span class="reg-cell-label">{{ $t('reg.fieldTime') }} <em>*</em></span>
-                    <el-date-picker
-                        v-model="form.occurredAt"
-                        type="datetime"
-                        class="reg-plain reg-date"
-                        :popper-class="datePopperClass"
-                        :clearable="false"
-                        :placeholder="$t('reg.fieldTime')"
-                    />
-                    <!-- 登记时间：提交时落库，只读展示，任何入口都不允许改 -->
-                    <span v-if="isEdit" class="reg-cell-hint">
-                        {{ $t('reg.fieldCreatedAt') }} {{ fmtTime(form.createdAt) }}
-                    </span>
-                </div>
-                <div class="reg-cell reg-span-2">
-                    <span class="reg-cell-label">{{ $t('reg.fieldStartAt') }}</span>
-                    <el-date-picker
-                        v-model="form.startAt"
-                        type="datetime"
-                        class="reg-plain reg-date"
-                        :popper-class="datePopperClass"
-                        clearable
-                        :placeholder="$t('reg.fieldOptional')"
-                    />
-                </div>
-                <div class="reg-cell reg-span-2">
-                    <span class="reg-cell-label">
-                        {{ $t('reg.fieldDueAt') }}<em v-if="isDuration">*</em>
-                    </span>
-                    <el-date-picker
-                        v-model="form.dueAt"
-                        type="datetime"
-                        class="reg-plain reg-date"
-                        :popper-class="datePopperClass"
-                        :clearable="!isDuration"
-                        :placeholder="isDuration ? $t('reg.fieldRequired') : $t('reg.fieldOptional')"
                     />
                 </div>
 
@@ -184,8 +145,10 @@
                     <!--
                         v1.4.1.4（需求）：类型=时长时，单位只能是「时」「天」——
                         选「时」按小时统计，选「天」按天统计，两边口径一致。
+                        v1.4.1.8（需求）：时长也要跟随条目锁定 ——
+                        选中已有条目后单位是条目定的口径，不能在这里改。
                     -->
-                    <el-select v-if="isDuration" v-model="form.unit" class="reg-plain reg-full">
+                    <el-select v-if="isDuration" v-model="form.unit" class="reg-plain reg-full" :disabled="locked">
                         <el-option :label="$t('reg.durHour')" value="时" />
                         <el-option :label="$t('reg.durDay')" value="天" />
                     </el-select>
@@ -282,10 +245,11 @@
 
                 <!--
                     v1.4.1.3（需求）：条件判断 —— 条件 / 判断值 / 结果，可无限添加。
-                    多条同时命中时取最后一组（与后端 verdictOf 同一套规则）。
+                    多条同时命中时取第一组（与后端 verdictOf 同一套规则）。
                     右边的即时预览按当前总数值算一遍，填的时候就能看出会得到什么结果。
-                    v1.4.1.4（需求）：条目已定义过条件判断时，这块整段锁定不可编辑，
-                    要改去「登记管理 → 条目管理 → 编辑」。
+                    v1.4.1.4（需求）：条件属于条目，不在这里临时改。
+                    v1.4.1.9（需求）：只有第一次创建条目时可以设置；选到已存在的条目
+                    （不管它有没有条件）整段都锁定，要改去「登记管理 → 条目管理 → 编辑」。
                 -->
                 <div class="reg-cell reg-span-6 reg-cond-block">
                     <div class="reg-sub-head">
@@ -346,26 +310,48 @@
 
 
                 <!--
-                    v1.4.1.4（需求）：标记 —— 直接复刻「发布瞬间」的标记，
-                    el-autocomplete 可手输 / 可查历史 / 可直选，单值，落 markers 表
-                    （type=register，按「用户 + 实例 + 内容类型」隔离）。
-                    v1.4.1.7（需求）：整行从「标签」下方移到「条件判断」的下一行。
+                    v1.4.1.8（需求）：发生时间 / 起始时间 / 截止时间整组移到「发生对象」的上一行。
+                    这三项和「跟谁发生」是同一组事件要素，摆在一起填更顺；
+                    登记时间（编辑态只读）仍然跟着发生时间走。
                 -->
-                <div class="reg-cell reg-span-6">
-                    <span class="reg-cell-label">{{ $t('reg.fieldMarker') }}</span>
-                    <el-autocomplete
-                        v-model="form.marker"
-                        class="reg-plain reg-full"
-                        :fetch-suggestions="(q, cb) => suggestFrom('markers', q, cb)"
-                        :trigger-on-focus="true"
-                        :placeholder="$t('reg.fieldMarkerPh')"
+                <div class="reg-cell reg-span-2">
+                    <span class="reg-cell-label">{{ $t('reg.fieldTime') }} <em>*</em></span>
+                    <el-date-picker
+                        v-model="form.occurredAt"
+                        type="datetime"
+                        class="reg-plain reg-date"
+                        :popper-class="datePopperClass"
+                        :clearable="false"
+                        :placeholder="$t('reg.fieldTime')"
+                    />
+                    <!-- 登记时间：提交时落库，只读展示，任何入口都不允许改 -->
+                    <span v-if="isEdit" class="reg-cell-hint">
+                        {{ $t('reg.fieldCreatedAt') }} {{ fmtTime(form.createdAt) }}
+                    </span>
+                </div>
+                <div class="reg-cell reg-span-2">
+                    <span class="reg-cell-label">{{ $t('reg.fieldStartAt') }}</span>
+                    <el-date-picker
+                        v-model="form.startAt"
+                        type="datetime"
+                        class="reg-plain reg-date"
+                        :popper-class="datePopperClass"
                         clearable
-                        maxlength="120"
-                    >
-                        <template #prefix>
-                            <font-awesome-icon icon="highlighter" class="reg-marker-icon" />
-                        </template>
-                    </el-autocomplete>
+                        :placeholder="$t('reg.fieldOptional')"
+                    />
+                </div>
+                <div class="reg-cell reg-span-2">
+                    <span class="reg-cell-label">
+                        {{ $t('reg.fieldDueAt') }}<em v-if="isDuration">*</em>
+                    </span>
+                    <el-date-picker
+                        v-model="form.dueAt"
+                        type="datetime"
+                        class="reg-plain reg-date"
+                        :popper-class="datePopperClass"
+                        :clearable="!isDuration"
+                        :placeholder="isDuration ? $t('reg.fieldRequired') : $t('reg.fieldOptional')"
+                    />
                 </div>
 
                 <!-- 发生人 / 关联人 -->
@@ -425,6 +411,30 @@
                         clearable
                         maxlength="80"
                     />
+                </div>
+
+                <!--
+                    v1.4.1.4（需求）：标记 —— 直接复刻「发布瞬间」的标记，
+                    el-autocomplete 可手输 / 可查历史 / 可直选，单值，落 markers 表
+                    （type=register，按「用户 + 实例 + 内容类型」隔离）。
+                    v1.4.1.7（需求）：整行从「标签」下方移到「条件判断」的下一行。
+                    v1.4.1.8（需求）：再挪到「位置」的下一行，成为表单最后一项。
+                -->
+                <div class="reg-cell reg-span-6">
+                    <span class="reg-cell-label">{{ $t('reg.fieldMarker') }}</span>
+                    <el-autocomplete
+                        v-model="form.marker"
+                        class="reg-plain reg-full"
+                        :fetch-suggestions="(q, cb) => suggestFrom('markers', q, cb)"
+                        :trigger-on-focus="true"
+                        :placeholder="$t('reg.fieldMarkerPh')"
+                        clearable
+                        maxlength="120"
+                    >
+                        <template #prefix>
+                            <font-awesome-icon icon="highlighter" class="reg-marker-icon" />
+                        </template>
+                    </el-autocomplete>
                 </div>
             </div>
 
@@ -695,10 +705,12 @@ export default {
         totalValueText() {
             return String(this.totalValue);
         },
-        /** 条件判断的即时结果：按顺序取最后一个命中的（与后端 verdictOf 一致） */
+        /**
+         * 条件判断的即时结果：按顺序取**第一个**命中的（与后端 verdictOf 一致）。
+         * v1.4.1.9（需求）：多条同时命中改为以第一组为准。
+         */
         verdictPreview() {
             const total = this.totalValue;
-            let hit = '';
             for (const c of this.form.conditions || []) {
                 if (!String(c.result || '').trim()) continue;
                 const v = numOf(c.value);
@@ -709,9 +721,9 @@ export default {
                 else if (c.op === '<=') ok = total <= v;
                 else if (c.op === '<') ok = total < v;
                 else if (c.op === '!=') ok = total !== v;
-                if (ok) hit = String(c.result).trim();
+                if (ok) return String(c.result).trim();
             }
-            return hit;
+            return '';
         },
         filteredDocs() {
             const q = String(this.docKeyword || '').trim().toLowerCase();
@@ -812,10 +824,7 @@ export default {
         },
         /* ── v1.4.1.3：子清单组 ───────────────────────────────── */
         addSubGroup() {
-            if (this.form.subGroups.length >= 50) {
-                this.$message.warning(this.$t('reg.subGroupMax'));
-                return;
-            }
+            /* v1.4.1.9（需求）：子清单组可添加无限数量（原 50 条上限去掉） */
             this.form.subGroups.push({ name: '', direction: 0, amount: '', quantity: '1' });
         },
         removeSubGroup(i) {
@@ -847,10 +856,10 @@ export default {
         },
         /* ── v1.4.1.3：条件判断 ───────────────────────────────── */
         addCondition() {
-            if (this.form.conditions.length >= 20) {
-                this.$message.warning(this.$t('reg.condMax'));
-                return;
-            }
+            /*
+             * v1.4.1.9（需求）：条件判断组可添加无限数量 ——
+             * 原来的 20 条上限（前端拦截 + 后端截断）一并去掉。
+             */
             this.form.conditions.push({ op: '>', value: '', result: '' });
         },
         removeCondition(i) {
@@ -920,17 +929,28 @@ export default {
                 /* 编辑态：口径本来就是这一条条目的，直接锁住，但不用条目的值覆盖记录里的快照 */
                 this.locked = !!this.form.trackerId;
                 /*
+                 * v1.4.1.8：时长记录的单位也归一到「时 / 天」——
+                 * 锁定态是下拉框，老数据写的是「小时 / h / hour」时下拉里没有对应项会显示空白。
+                 * 归一只是显示层，与后端 durationUnitOf 的判定完全一致，统计口径不变。
+                 */
+                if (String(this.form.valueType || '') === 'duration') {
+                    const du = String(this.form.unit || '').trim().toLowerCase();
+                    this.form.unit = (du === '时' || du === '小时' || du === 'h' || du === 'hour' || du === 'hours') ? '时' : '天';
+                }
+                /*
                  * v1.4.1.4：条目已定义条件判断 → 条件区块锁定。
                  * 编辑一条老记录时，记录自己带的 conditions 可能来自「条目级」定义，
                  * 这里以条目表为准（entry.tracker 里带了 conditions）。
+                 * v1.4.1.9（需求）：只要这条登记挂在**已存在的条目**上（= 不是第一次创建条目），
+                 * 条件区块就一律锁定；条目还没定过条件时保留记录里的快照，只读展示。
                  */
+                this.condLocked = !!this.form.trackerId;
                 if (tracker && Array.isArray(tracker.conditions) && tracker.conditions.length) {
                     this.form.conditions = tracker.conditions.map((c) => ({
                         op: CONDITION_OPS.includes(String(c.op)) ? String(c.op) : '>',
                         value: c.value === 0 || c.value ? String(c.value) : '',
                         result: String(c.result || ''),
                     }));
-                    this.condLocked = true;
                 }
                 /* v1.3.5.9：列表接口已经把附件解析成视图（含缩略图），直接放进缓存 */
                 for (const a of Array.isArray(e.attachmentViews) ? e.attachmentViews : []) {
@@ -1104,6 +1124,9 @@ export default {
             /*
              * v1.4.1.4（需求）：条目已定义过条件判断 → 回填并锁定。
              * 条件已经不是「这一条登记」的事，而是条目的口径，所以不能在这里改。
+             * v1.4.1.9（需求）：只有**第一次创建条目**时才能设置条件判断 ——
+             * 只要选到的是已存在的条目（不管它有没有条件），整段一律锁定，
+             * 要改请去「登记管理 → 条目管理 → 编辑条目」。
              */
             const conds = Array.isArray(t.conditions) ? t.conditions : [];
             this.form.conditions = conds.map((c) => ({
@@ -1111,11 +1134,18 @@ export default {
                 value: c.value === 0 || c.value ? String(c.value) : '',
                 result: String(c.result || ''),
             }));
-            this.condLocked = conds.length > 0;
-            /* v1.4.1.1：时长类型条目的数值固定 0、单位固定「天」（与类型选择同一口径） */
+            this.condLocked = true;
+            /* v1.4.1.1：时长类型条目的数值固定 0；单位以条目定义为口径 */
+            /*
+             * v1.4.1.8（需求）：单位也要跟随条目锁定 ——
+             * 上一版这里无条件写死「天」，条目里定的是「时」也会被改掉，
+             * 于是「锁定」只锁了控件、没锁住口径。现在优先用条目的单位
+             * （只认「时」「天」两种，条目没定义或不合法才回落「天」）。
+             */
             if (String(this.form.valueType || '') === 'duration') {
                 this.form.amount = '0';
-                this.form.unit = '天';
+                const tu = String(t.unit || '').trim();
+                this.form.unit = (tu === '时' || tu === '天') ? tu : '天';
             }
             this.locked = true;
         },
@@ -2026,8 +2056,13 @@ export default {
     box-shadow: 0 0 0 1px var(--el-border-color-lighter) inset;
 }
 @media (max-width: 600px) {
+    /*
+     * v1.4.1.8（需求）：移动端「份量」栏调窄一点 —— 它一般只填一个数（1 / 0.5），
+     * 原来和「数值」同宽太浪费；省出来的宽度给「名称」（最容易写长的一栏）。
+     * 总 fr 数保持不变（4.4），所以四栏仍是同一套比例，不会互相挤动。
+     */
     .reg-sub-row {
-        grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 0.8fr) 26px;
+        grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 0.65fr) 26px;
         gap: 5px;
     }
     .reg-cond-table .reg-sub-row {

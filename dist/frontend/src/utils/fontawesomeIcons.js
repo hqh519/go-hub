@@ -131,6 +131,7 @@ import { faCircleInfo } from '@fortawesome/free-solid-svg-icons/faCircleInfo';
 import { faFileVideo } from '@fortawesome/free-solid-svg-icons/faFileVideo';
 import { faFileAudio } from '@fortawesome/free-solid-svg-icons/faFileAudio';
 import { faHighlighter } from '@fortawesome/free-solid-svg-icons/faHighlighter';
+import { faCrosshairs } from '@fortawesome/free-solid-svg-icons/faCrosshairs';
 // v3.0.0（R12）：卡片上的评分/级别图标改为「空心」—— 需要 regular 风格的同名图标
 import { faStar as farStar } from '@fortawesome/free-regular-svg-icons/faStar';
 import { faHeart as farHeart } from '@fortawesome/free-regular-svg-icons/faHeart';
@@ -430,6 +431,7 @@ export default [
     faFileVideo,
     faFileAudio,
     faHighlighter,
+    faCrosshairs,
     // v1.3.1.2：编辑器工具新增
     faObjectGroup,
     faCalendarDay,

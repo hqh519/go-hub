@@ -303,6 +303,15 @@ const ORDERED_RE = /^(\s*)\d+[.)]\s+(.*)$/;
  * 编辑器与预览的观感一致，别的 md 查看器也认得。
  */
 const P_ALIGN_RE = /^\s*<p\s+align="(left|center|right)"\s*>([\s\S]*)<\/p>\s*$/i;
+/**
+ * v1.4.1.9（需求：刷新后保留编辑区的空行）。
+ *
+ * 空段落在 md 里没有原生写法 —— 直接写一个空行会被当成「块与块之间的分隔」，
+ * 保存时还会被 `\n{3,}` 折叠掉，于是「编辑时留的空行，刷新就没了」。
+ * 这里用一个最小的空 `<p></p>` 作为占位：别的 md 查看器渲染成空段落（看不见），
+ * 本系统解析回来仍是一个空段落，往返稳定。
+ */
+const P_EMPTY_RE = /^\s*<p\s*>\s*<\/p>\s*$/i;
 /** 表格分隔行：| --- | :---: | ---: | */
 const TABLE_SEP_RE = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/;
 /** 一行表格数据：至少含一个 `|`，首尾的 `|` 可省 */
@@ -779,6 +788,13 @@ export function mdToDoc(md) {
         continue;
       }
     }
+    // ── v1.4.1.9：空段落占位 `<p></p>`（保存空行时写的，解析回来仍是空段落） ──
+    if (P_EMPTY_RE.test(line)) {
+      flushPara();
+      content.push({ type: 'paragraph' });
+      i += 1;
+      continue;
+    }
     // ── v1.3.1.2：HTML 块 `:::html` … `:::`（内容是原样 HTML，渲染时走白名单） ──
     if (HTML_OPEN_RE.test(line)) {
       flushPara();
@@ -1213,7 +1229,14 @@ function blockToMd(node, depth = 0) {
       const text = breakNewlines(inlineToMd(node.content)).split('\n').map(escapeLineStart).join('\n');
       const align = String(node.attrs?.align || '');
       // v1.3.1.1：有对齐就落成 `<p align="...">`，否则保持最朴素的段落
-      return align ? `<p align="${align}">${text}</p>` : text;
+      if (align) return `<p align="${align}">${text}</p>`;
+      /*
+       * v1.4.1.9（需求：刷新后保留空行）：
+       * 空段落不能返回空串 —— docToMd 会把连续空行折叠成块分隔，
+       * 刷新后这些「空行」就消失了。写一个空 `<p></p>` 占位，解析侧再还原成空段落。
+       */
+      if (!text) return '<p></p>';
+      return text;
     }
     case 'heading': {
       const level = Math.min(6, Math.max(1, Number(node.attrs?.level) || 1));

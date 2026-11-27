@@ -1118,6 +1118,43 @@ const ZH = {
       ]
     },
     {
+      id: 'whatsnew-1419',
+      title: '八十九、v1.4.1.9 更新要点',
+      intro: '这一版把登记的条件判断规则定成「第一条命中的说了算」，并把它收进条目、只在条目第一次创建时能设；子清单与条件判断不再限条数，登记卡片上的结果值可以点开看是怎么算出来的。编辑器侧修好了代码块的白底配色、手机上复制不到内容、行号不跟字号缩放，新增「聚焦块」与刷新保留空行，代码块的两个字号输入框在手机上也不再挤。统计图表拆出独立的「分布图表」区域，待办简介给已完成项加删除线，记事本没选中任何一篇时桌面端直接列出「全部笔记」。',
+      items: [
+        { t: '条件判断改成「第一条命中」', d: '一个条目可以配多条判断条件，多条同时命中时，现在以列表里第一条命中的为准（原来是以最后一条为准，后面的覆盖前面的）。表单顶部的实时预览与保存后列表显示的结果完全一致。' },
+        { t: '条件判断只在条目第一次创建时能设', d: '在提交页选到已有条目后，条件判断区会显示一把小锁：内容照常展示，但下拉、输入框、删除按钮全部禁用，也不再出现「添加判断」。要调整请到「登记管理 → 条目管理 → 编辑条目」，改完对之后所有登记生效，换设备、换页面的口径都一致。' },
+        { t: '子清单与条件判断可无限添加', d: '子清单组原来最多 50 条、条件判断最多 20 条，现在两个上限都去掉，想加多少加多少；单条的名称长度、数值范围这类校验仍然保留。' },
+        { t: '登记结果值可以点开看明细', d: '在「我的发布 → 登记」里，结果值（优秀 / 及格 / 不及格这类文字）可以点击，弹窗按「# / 条件 / 判断值 / 结果」列出该条目的全部判断条件，命中的那一行会高亮并标出「命中」，顶部显示当前总数值，底部说明判断规则。' },
+        { t: '手机上「笔记」分类不再挤成一团', d: '简介里有长编号或长链接时，卡片会被撑得比屏幕还宽，后面的卡片被顶出可视区，看起来像没加载出来。现在长串自动折行，卡片宽度跟着屏幕走，栅格不再溢出。' },
+        { t: '代码块白底换成与护眼绿搭配的浅绿', d: '白天模式下，代码块的底色、顶部操作条、边框都从编辑区背景色派生（混白得到同色系浅色），不再是原来那块中性灰。自己改过编辑区背景色的，代码块也会跟着变成协调的浅色；夜间模式不受影响。' },
+        { t: '手机上代码块能复制到内容了', d: '在内网地址（http + IP）访问时，浏览器不允许直接写剪贴板，旧代码把「写失败」也当成了成功，所以点完显示「已复制」但粘出来是空的。现在会自动换一种方式写入，真的写进去才显示「已复制」，写不进去会明确显示「失败」。' },
+        { t: '代码块行号跟着字号一起缩放', d: '调整「代码块默认字号」后，左侧行号的字号与行高一起变，每行仍与代码逐行对齐，不会越往下错得越多。' },
+        { t: '新增「聚焦块」', d: '光标放在某一段上，点左侧行级栏的块操作按钮，菜单里多了一项「聚焦块」。聚焦后只突出当前这一段，其余内容淡出，适合长文档里专心改一段。退出有三种方式：菜单里再点一次「退出聚焦」、按 Esc、或点右下角常驻的退出条。' },
+        { t: '刷新页面不再吃掉空行', d: '编辑区里空出来的行会被记住，保存后刷新、重开都保持原样，段落不会挤在一起。' },
+        { t: '手机上两个字号输入框变长', d: '编辑器设置里的「普通文本默认字号」「代码块默认字号」，在手机上改为标签在上、输入框在下并占满整行，数字再长也看得全。' },
+        { t: '记事本没选记事时，桌面端列出「全部笔记」', d: '进入记事页、还没打开任何一篇时，桌面端右侧不再只是一句提示，而是直接列出「全部笔记」列表，可以浏览、点开，右上角也能直接新建。手机屏幕小，仍保持先选再编辑的方式。' },
+        { t: '新增独立的「分布图表」区域', d: '柱形图 / 折线图看的是「随时间怎么变」，圆环 / 条形 / 雷达看的是「各项之间怎么分」，语义不同。现在拆成上下两块：「统计图表」只留柱形图与折线图，「分布图表」单独放圆环图、条形图、雷达图，各自切换、各自图例，互不影响。' },
+        { t: '已完成的待办在简介里划掉', d: '待办列表每条标题下面那行简介列出的是正文里的任务清单，正文里已勾选完成的项，现在在简介里显示删除线，一眼能看出还剩哪几项没做。' },
+        { t: '升级提示：条件判断需要检查顺序', d: '条件判断从「最后一条命中」改成「第一条命中」。如果之前的条件是按「越往后越优先」配的，升级后请到条目管理里把顺序调一下：更严格的放上面、更宽松的放下面。' }
+      ]
+    },
+    {
+      id: 'whatsnew-1418',
+      title: '八十八、v1.4.1.8 更新要点',
+      intro: '这一版把登记里的「单位」彻底交给条目来定：时长条目的单位同样跟随条目锁定，条目管理里时长也只能选「时」「天」；编辑器的列表项下级段落退格改为回到「上一行末尾」；登记表单再调整两处行序，手机端子清单的「份量」栏收窄一点；编辑器设置新增「普通文本默认字号」与「代码块默认字号」两项。',
+      items: [
+        { t: '时长条目的单位也跟随锁定', d: '在登记提交页选到已有条目后，单位一律使用条目定好的口径、不能在表单里改。以前只有非时长类型会锁，时长类型因为变成「时 / 天」下拉，反而还能改；现在这一处也锁上了，条目定的是「时」就按小时统计、定的是「天」就按天统计。' },
+        { t: '条目管理：时长单位只能选时 / 天', d: '「登记设置 → 条目管理 → 编辑条目」里，把类型改成「时长」时，单位不再是随便填的输入框，而是只有「时」「天」两个选项；老条目里写的「小时 / h / hour」会自动认成「时」，其他写法认成「天」，统计口径与原来完全一致。' },
+        { t: '下级段落退格：回到上一行末尾', d: '列表项下面可以有好几行段落，删掉其中一行时，光标落在紧挨着的上一行末尾，而不是一路跳回列表项的第一行。写多行说明时顺序不会乱。' },
+        { t: '登记表单：「标记」行移到最后', d: '「标记」这一行移到「位置」的下一行，成为整张表单的最后一项；字段本身、候选与保存逻辑都不变。' },
+        { t: '登记表单：三个时间挨着发生对象', d: '「发生时间」「起始时间」「截止时间」整组移到「发生对象 / 关联对象」的上一行。时间和人物属于同一组事件要素，摆在一起填写更顺手；编辑态的「登记时间」仍跟着发生时间显示。' },
+        { t: '手机端子清单「份量」栏收窄', d: '手机端登记表单的子清单组里，把「份量」列调窄了一些（这一栏通常只填一个数），省出的宽度给了「名称」栏，长一点的名字更好认。' },
+        { t: '新增「普通文本默认字号」', d: '编辑器设置里多了一项「普通文本默认字号」，10 ~ 32 px 可调。改完之后编辑区正文立即按新字号显示，标题仍按原来的比例跟着缩放，不需要再去写 CSS。' },
+        { t: '新增「代码块默认字号」', d: '编辑器设置里多了一项「代码块默认字号」，9 ~ 28 px 可调，围栏代码块的字号和行号一起缩放；行内代码继续跟随正文字号，不会变得忽大忽小。' }
+      ]
+    },
+    {
       id: 'whatsnew-1417',
       title: '八十七、v1.4.1.7 更新要点',
       intro: '这一版把「列表里怎么回车、怎么退格」定成了明确的规则，并修掉了中文标点上屏时那一闪而过的选中菜单；记事管理的节点树补上右键 / 长按菜单与展开状态记忆，手机上刷新编辑页不再先闪一下目录树；登记表单的「标记」「位置」两行各归其位。',
@@ -2799,6 +2836,43 @@ const EN = {
         { t: 'Zero line and mobile tooltip', d: 'The value-0 grid line becomes a dashed line with theme-aware colour (light grey in dark mode so it does not disappear). Tapping outside the chart on a phone hides the tooltip.' },
         { t: 'No more manual cache clearing', d: 'The entry HTML is served with no-store while hashed assets stay immutable; a small version watcher compares the entry script and reloads once when a new build is detected. Upgrades are picked up on the next visit.' },
         { t: 'Upgrade compatibility', d: 'The register table gains a deleted_at column (NULL for all existing rows, meaning not deleted). The unit table was confirmed unused before being dropped. Nothing else changes, so existing data upgrades in place.' }
+      ]
+    },
+    {
+      id: 'en-whatsnew-1419',
+      title: '89. What is new in v1.4.1.9',
+      intro: 'This release settles conditional verdicts on "first match wins" and moves the conditions onto the entry itself, settable only when the entry is created for the first time. Sub-items and conditions no longer have a count limit, and verdicts on register cards can be tapped to see how they were calculated. The editor fixes the code block background colour, copying on phones, and line numbers not following the code size; it gains block focus and keeps blank lines across reloads, and the two size inputs no longer feel cramped on phones. Charts split out a dedicated Distribution charts block, completed to-dos get a strikethrough in list excerpts, and the memo page lists All notes on desktop when nothing is open.',
+      items: [
+        { t: 'Conditional verdicts: first match wins', d: 'When several conditions match at once, the first matching row is now the result (previously the last match won, with later rows overriding earlier ones). The live preview on the form and the verdict shown in the list always agree.' },
+        { t: 'Conditions can only be set when the entry is created', d: 'After picking an existing entry on the form, the conditions block shows a small lock: rows stay visible, but selects, inputs and delete buttons are disabled and "Add condition" disappears. To change them go to Register settings → Entry management → Edit entry; the change applies to every future entry from any device or page.' },
+        { t: 'No limit on sub-items or conditions', d: 'The old caps of 50 sub-item groups and 20 conditions are gone. Per-field checks such as name length and value range remain.' },
+        { t: 'Tap a verdict to see the breakdown', d: 'In My posts → Register, the verdict text is clickable. A dialog lists every condition of that entry as number / operator / threshold / result, highlights the matching row with a "matched" badge, shows the current total at the top and the rule at the bottom.' },
+        { t: 'The Notes category no longer breaks on phones', d: 'Long ids or links in an excerpt used to stretch cards wider than the screen, pushing later cards out of view so the list looked empty. Long strings now wrap and cards follow the screen width, so the grid no longer overflows.' },
+        { t: 'Code blocks pick up the canvas colour', d: 'In light mode the code block background, its toolbar and its border are all derived from the editor canvas colour (mixed towards white), replacing the old neutral grey. Custom canvas colours produce a matching tint; dark mode is unchanged.' },
+        { t: 'Copying a code block works on phones', d: 'On plain http + LAN IP the clipboard API is blocked, and the old code treated a failed write as success — the button said "Copied" while the clipboard stayed empty. It now falls back to a different write path and only reports success when the text really landed, otherwise showing "Failed".' },
+        { t: 'Line numbers scale with the code size', d: 'Changing the default code block size now scales the line-number font size and row height together, so every line stays aligned with the code instead of drifting further down the block.' },
+        { t: 'New: block focus', d: 'With the caret in a block, open the gutter block menu and choose Focus block. Only that block stays crisp while the rest fades out. Leave it by choosing Exit focus again, pressing Esc, or tapping the chip in the bottom-right corner.' },
+        { t: 'Blank lines survive a reload', d: 'Empty lines you leave in the editor are preserved through save and reload, so paragraphs no longer collapse together.' },
+        { t: 'Wider size inputs on phones', d: 'Default body text size and Default code block size in editor settings now stack label above input on phones, with the input taking the full row width.' },
+        { t: 'Memos list All notes on desktop', d: 'Opening the memo page without a note selected now shows the All notes list on desktop instead of a single hint, so you can browse, open, or create from there. Phones keep the select-then-edit flow.' },
+        { t: 'New Distribution charts block', d: 'Bar and line charts answer "how does it change over time"; doughnut, horizontal bar and radar answer "how is it split". They are now two blocks: Chart keeps bar and line, Distribution charts holds doughnut, horizontal bar and radar, each with its own switch and legend.' },
+        { t: 'Completed to-dos are struck through in excerpts', d: 'The excerpt under a to-do title lists the tasks found in the body. Tasks already checked off now render with a strikethrough, so what is left is obvious at a glance.' },
+        { t: 'Upgrade note: review your condition order', d: 'Verdicts changed from last match to first match. If your conditions were ordered so that later rows took priority, reorder them in entry management: stricter rows first, looser rows after.' }
+      ]
+    },
+    {
+      id: 'en-whatsnew-1418',
+      title: '88. What is new in v1.4.1.8',
+      intro: 'This release hands the unit of a register entry entirely to the entry itself: duration entries now lock their unit too, and editing a duration entry only offers "hour" or "day". Backspace in a paragraph beneath a list item now lands at the end of the previous line, two register form rows move again, the quantity column in the mobile sub-item table gets narrower, and editor settings gain default sizes for body text and code blocks.',
+      items: [
+        { t: 'Duration units now lock with the entry', d: 'After picking an existing entry on the register form, the unit always follows that entry and cannot be changed in the form. Previously only non-duration types were locked; duration switched to an hour/day dropdown and stayed editable. That gap is closed: an entry defined in hours counts in hours, one defined in days counts in days.' },
+        { t: 'Entry management: duration units are hour or day only', d: 'In Register settings → Entry management → Edit entry, choosing the duration type replaces the free-text unit field with a two-option dropdown. Legacy values written as "小时 / h / hour" are recognised as hour, anything else as day, so statistics are unchanged.' },
+        { t: 'Backspace in a child paragraph returns to the previous line', d: 'A list item can hold several paragraphs beneath it. Deleting one now places the caret at the end of the line directly above, instead of jumping back to the first line of the list item. Multi-line notes keep their order.' },
+        { t: 'Register form: the marker row moves to the end', d: 'The marker row now sits directly below the location row as the last field of the form. The field itself, its suggestions and its saving logic are unchanged.' },
+        { t: 'Register form: the three time fields join the subject row', d: 'Occurred at, start at and due at move as a group to the line above subject / related. Time and people belong to the same event, so they read better together; the read-only created-at hint still follows the occurred-at field.' },
+        { t: 'Narrower quantity column in the mobile sub-item table', d: 'On phones the quantity column of the sub-item group is narrower (it usually holds a single number), and the freed width goes to the name column so longer names stay readable.' },
+        { t: 'New: default body text size', d: 'Editor settings gains a "Default body text size" option (10–32 px). Body text updates immediately after saving, and headings keep scaling by the same ratios, so no custom CSS is needed.' },
+        { t: 'New: default code block size', d: 'Editor settings gains a "Default code block size" option (9–28 px). Fenced code blocks and their line numbers scale together; inline code keeps following the body size.' }
       ]
     },
     {

@@ -1161,7 +1161,7 @@ model RegEntry {
   /// 总数值 = 主行 amount×quantity + Σ(子项 amount×quantity)（性质决定正负）
   subGroups   String    @default("[]")
   /// v1.4.1.3：条件判断 —— JSON 数组 [{ op, value, result }]
-  /// 多组同时命中时取「最后一组」（按数组顺序，后面的覆盖前面的）
+  /// v1.4.1.9：多组同时命中时取「第一组」（按数组顺序从上往下，第一个命中的即为结果）
   conditions  String    @default("[]")
   /// v1.3.5.8：'' 无 | CNY | USD
   currency    String    @default("")

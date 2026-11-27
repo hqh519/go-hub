@@ -5,6 +5,7 @@ exports.normalizeArticleType = normalizeArticleType;
 exports.normalizeArticleStatus = normalizeArticleStatus;
 exports.countTodoTasks = countTodoTasks;
 exports.excerptOfArticle = excerptOfArticle;
+exports.todoNameItemsOfArticle = todoNameItemsOfArticle;
 exports.todoNamesOfArticle = todoNamesOfArticle;
 exports.countArticleWords = countArticleWords;
 const memo_util_1 = require("../notes/memo.util");
@@ -91,9 +92,9 @@ function excerptOfArticle(md, max = 140) {
         return '';
     return text.length > max ? `${text.slice(0, max)}…` : text;
 }
-function todoNamesOfArticle(md, max = 140) {
+function todoNameItemsOfArticle(md) {
     const text = (0, memo_util_1.stripBlockIds)(String(md ?? '')) || '';
-    const names = [];
+    const items = [];
     let inFence = false;
     let fenceMark = '';
     for (const raw of text.split('\n')) {
@@ -117,8 +118,12 @@ function todoNamesOfArticle(md, max = 140) {
             continue;
         const name = (0, memo_util_1.plainTextOf)(line).replace(/\s+/g, ' ').trim();
         if (name)
-            names.push(name);
+            items.push({ name, done: /^\s*(?:[-*+]|\d+[.)])\s+\[[xX]\]/.test(line) });
     }
+    return items;
+}
+function todoNamesOfArticle(md, max = 140) {
+    const names = todoNameItemsOfArticle(md).map((it) => it.name);
     if (!names.length)
         return '';
     const joined = names.join(' · ');

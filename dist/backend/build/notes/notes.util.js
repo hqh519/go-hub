@@ -92,6 +92,8 @@ exports.DEFAULT_EDITOR_STYLES = {
     h5: 1,
     h6: 0.94,
     lineHeight: 1.75,
+    textSize: 15,
+    codeSize: 13,
     customCss: exports.DEFAULT_EDITOR_CUSTOM_CSS,
     bgColor: '',
 };
@@ -111,6 +113,8 @@ function normalizeEditorStyles(raw) {
         h5: num(o.h5, 0.8, 1.8, exports.DEFAULT_EDITOR_STYLES.h5),
         h6: num(o.h6, 0.75, 1.6, exports.DEFAULT_EDITOR_STYLES.h6),
         lineHeight: num(o.lineHeight, 1.2, 2.4, exports.DEFAULT_EDITOR_STYLES.lineHeight),
+        textSize: num(o.textSize, 10, 32, exports.DEFAULT_EDITOR_STYLES.textSize),
+        codeSize: num(o.codeSize, 9, 28, exports.DEFAULT_EDITOR_STYLES.codeSize),
         customCss: o.customCss === undefined || o.customCss === null
             ? exports.DEFAULT_EDITOR_CUSTOM_CSS
             : String(o.customCss),

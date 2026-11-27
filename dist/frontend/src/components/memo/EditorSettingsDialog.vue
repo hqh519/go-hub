@@ -100,6 +100,39 @@
                 </div>
             </div>
 
+            <!--
+                v1.4.1.8（需求）：普通文本 / 代码块默认字号。
+                与记事页顶栏那份设置完全同款 —— 两个入口改的是同一份配置。
+            -->
+            <div class="ms-field ms-row">
+                <div>
+                    <label class="ms-label">{{ $t('memo.textFontSize') }}</label>
+                    <p class="ms-tip">{{ $t('memo.textFontSizeTip') }}</p>
+                </div>
+                <el-input-number
+                    v-model="draft.textSize"
+                    class="ms-num"
+                    :min="10"
+                    :max="32"
+                    :step="1"
+                    controls-position="right"
+                />
+            </div>
+            <div class="ms-field ms-row">
+                <div>
+                    <label class="ms-label">{{ $t('memo.codeFontSize') }}</label>
+                    <p class="ms-tip">{{ $t('memo.codeFontSizeTip') }}</p>
+                </div>
+                <el-input-number
+                    v-model="draft.codeSize"
+                    class="ms-num"
+                    :min="9"
+                    :max="28"
+                    :step="1"
+                    controls-position="right"
+                />
+            </div>
+
             <div class="ms-field">
                 <label class="ms-label">{{ $t('memo.stickyTitle') }}</label>
                 <p class="ms-tip">{{ $t('memo.stickyTip') }}</p>
@@ -176,6 +209,8 @@ const FALLBACK_STYLES = {
     h5: 1,
     h6: 0.94,
     lineHeight: 1.75,
+    textSize: 15,
+    codeSize: 13,
     customCss: DEFAULT_CUSTOM_CSS,
     bgColor: '',
 };
@@ -215,6 +250,8 @@ export default {
                 hardBreakOnEnter: false,
                 customCss: '',
                 bgColor: '',
+                textSize: 15,
+                codeSize: 13,
                 sticky: JSON.parse(JSON.stringify(DEFAULT_STICKY)),
             },
             stickyRows: [
@@ -337,6 +374,9 @@ export default {
                 hardBreakOnEnter: ed.hardBreakOnEnter === true,
                 customCss: String(styles.customCss || ''),
                 bgColor: String(styles.bgColor || ''),
+                /* v1.4.1.8（需求）：普通文本 / 代码块默认字号（px） */
+                textSize: Number(styles.textSize) || 15,
+                codeSize: Number(styles.codeSize) || 13,
                 sticky: JSON.parse(JSON.stringify(ed.sticky || DEFAULT_STICKY)),
             };
         },
@@ -344,7 +384,7 @@ export default {
             this.saving = true;
             const lines = splitLines(this.draft.toolbar);
             const base = this.raw || this.editorConfig || {};
-            const styles = { ...FALLBACK_STYLES, ...(base.styles || {}), customCss: String(this.draft.customCss || ''), bgColor: String(this.draft.bgColor || '') };
+            const styles = { ...FALLBACK_STYLES, ...(base.styles || {}), customCss: String(this.draft.customCss || ''), bgColor: String(this.draft.bgColor || ''), textSize: Math.min(32, Math.max(10, Math.round(Number(this.draft.textSize) || 15))), codeSize: Math.min(28, Math.max(9, Math.round(Number(this.draft.codeSize) || 13))) };
             const editor = {
                 ...base,
                 toolbarLines: lines.length ? lines : DEFAULT_TOOLBAR_LINES.slice(),
@@ -386,6 +426,25 @@ export default {
     align-items: center;
     justify-content: space-between;
     gap: 16px;
+}
+/*
+ * v1.4.1.9（需求）：字号输入框。
+ * 桌面端保持 140px；手机端弹窗只有 94vw 宽，140px 的数字框太短，
+ * 改成「标签一行、输入框整行」，点加减号也更好点。
+ */
+.ms-num {
+    width: 140px;
+    flex: 0 0 auto;
+}
+@media (max-width: 768px) {
+    .ms-row {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 8px;
+    }
+    .ms-num {
+        width: 100% !important;
+    }
 }
 .ms-label {
     display: block;

@@ -80,12 +80,12 @@ function parseArr(raw: unknown): string[] {
 /* ── v1.4.1.3：子清单组 / 条件判断 ───────────────────────────
  *
  * 两条需求都落在「一次登记」内部，且只跟着这一条记录走（统计时才被汇总）：
- *   · 子清单组：名称 / 性质 / 数值 / 份量，可无限添加（接口上限 50 组，防滥用）；
+ *   · 子清单组：名称 / 性质 / 数值 / 份量，可无限添加（v1.4.1.9 起不再限制条数）；
  *     总数值 = 主行 数值×份量 + Σ(子项 数值×份量)。
  *     性质与主行同一套口径（1 = 增进 → 正数，-1 = 减出 → 负数，0 = 原样），
  *     落库时就带好符号，统计端只做加法 —— 与主行 amount 的处理完全一致。
- *   · 条件判断：条件（>/>=/=/<=/</!=） + 判断值 + 结果，可无限添加（上限 20 组）；
- *     多组同时命中时**取最后一组**（需求原文：冲突时以最后一组为准）。
+ *   · 条件判断：条件（>/>=/=/<=/</!=） + 判断值 + 结果，可无限添加（v1.4.1.9 起不再限制条数）；
+ *     v1.4.1.9：多组同时命中时**取第一组**（按数组顺序从上往下，第一个命中的即为结果）。
  */
 export interface RegSubGroup {
   name: string;
@@ -110,7 +110,11 @@ function normSubGroups(raw: unknown): RegSubGroup[] {
     try { arr = JSON.parse(raw); } catch (e) { arr = []; }
   }
   if (!Array.isArray(arr)) return [];
-  return arr.slice(0, 50).map((g: any) => {
+  /*
+   * v1.4.1.9（需求：子清单组可添加无限数量）：
+   * 原来截断到 50 条，超过的部分会被静默丢掉；现在只做逐项归一，不再设上限。
+   */
+  return arr.map((g: any) => {
     const dir = Number(g?.direction);
     const direction = [-1, 0, 1].includes(Math.round(dir)) ? Math.round(dir) : 0;
     const amount = num(g?.amount, 0);
@@ -131,7 +135,11 @@ function normConditions(raw: unknown): RegCondition[] {
     try { arr = JSON.parse(raw); } catch (e) { arr = []; }
   }
   if (!Array.isArray(arr)) return [];
-  return arr.slice(0, 20).map((c: any) => ({
+  /*
+   * v1.4.1.9（需求：条件判断组可添加无限数量）：
+   * 去掉原来的 20 条截断 —— 表单里加多少条，落库就是多少条。
+   */
+  return arr.map((c: any) => ({
     op: REG_CONDITION_OPS.includes(String(c?.op || '')) ? String(c.op) : '>',
     value: num(c?.value, 0),
     result: text(c?.result, 40),
@@ -157,9 +165,14 @@ function subQtyOf(list: RegSubGroup[]): number {
   return (list || []).reduce((sum, g) => sum + (g.quantity === 0 ? 1 : num(g.quantity, 1)), 0);
 }
 
-/** 判定：按顺序取最后一个命中的（冲突时以最后一组为准） */
+/**
+ * 判定：按顺序取**第一个**命中的（v1.4.1.9 需求：多条命中以第一组为准）。
+ *
+ * 之前是「最后一个命中覆盖」，条件从上到下越写越严格时，最终的结论会落到
+ * 最宽松的那一条上；改成第一组后，规则从上到下就是「先命中先定论」，
+ * 与表单里「条件 1 / 条件 2 …」的阅读顺序一致。
+ */
 function verdictOf(total: number, list: RegCondition[]): string {
-  let hit = '';
   for (const c of list || []) {
     const v = num(c.value, 0);
     let ok = false;
@@ -169,9 +182,9 @@ function verdictOf(total: number, list: RegCondition[]): string {
     else if (c.op === '<=') ok = total <= v;
     else if (c.op === '<') ok = total < v;
     else if (c.op === '!=') ok = total !== v;
-    if (ok) hit = c.result;
+    if (ok) return c.result;
   }
-  return hit;
+  return '';
 }
 
 /** 时间分桶键：day / month / year（v1.3.5.8 起不再提供「按周」） */
@@ -257,7 +270,7 @@ export interface RegEntryInput {
   quantity?: number | string;
   /** v1.4.1.3：子清单组（名称 / 性质 / 数值 / 份量，可无限添加） */
   subGroups?: RegSubGroup[] | string;
-  /** v1.4.1.3：条件判断（条件 / 判断值 / 结果，冲突取最后一组） */
+  /** v1.4.1.3：条件判断（条件 / 判断值 / 结果；v1.4.1.9 起冲突取第一组） */
   conditions?: RegCondition[] | string;
   currency?: string;
   /** v1.3.5.8：性质，0 无 / 1 收入 / -1 支出；v1.3.5.9 起落每条记录 */

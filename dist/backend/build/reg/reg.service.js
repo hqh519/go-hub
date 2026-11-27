@@ -61,7 +61,7 @@ function normSubGroups(raw) {
     }
     if (!Array.isArray(arr))
         return [];
-    return arr.slice(0, 50).map((g) => {
+    return arr.map((g) => {
         const dir = Number(g?.direction);
         const direction = [-1, 0, 1].includes(Math.round(dir)) ? Math.round(dir) : 0;
         const amount = num(g?.amount, 0);
@@ -86,7 +86,7 @@ function normConditions(raw) {
     }
     if (!Array.isArray(arr))
         return [];
-    return arr.slice(0, 20).map((c) => ({
+    return arr.map((c) => ({
         op: exports.REG_CONDITION_OPS.includes(String(c?.op || '')) ? String(c.op) : '>',
         value: num(c?.value, 0),
         result: text(c?.result, 40),
@@ -105,7 +105,6 @@ function subQtyOf(list) {
     return (list || []).reduce((sum, g) => sum + (g.quantity === 0 ? 1 : num(g.quantity, 1)), 0);
 }
 function verdictOf(total, list) {
-    let hit = '';
     for (const c of list || []) {
         const v = num(c.value, 0);
         let ok = false;
@@ -122,9 +121,9 @@ function verdictOf(total, list) {
         else if (c.op === '!=')
             ok = total !== v;
         if (ok)
-            hit = c.result;
+            return c.result;
     }
-    return hit;
+    return '';
 }
 function isoWeek(d) {
     const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));

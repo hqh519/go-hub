@@ -122,15 +122,15 @@ export function excerptOfArticle(md: unknown, max = 140): string {
 }
 
 /**
- * v1.4.1.1（需求）：待办列表的简介优先看「正文里的任务项名称」。
+ * v1.4.1.9（需求）：待办简介里的任务名要能按「已完成」加删除线。
  *
- * 没有手填摘要时，任务列表的项目名本身就是这篇待办的提纲，
- * 比正文首段更像简介；一条都没有（用户在正文里没写任务）时才回落到正文。
- * 代码围栏里的 `- [ ]` 依然不算（同 countTodoTasks 的口径）。
+ * 简介本身是纯文本（多个任务名用 ` · ` 连接），前端拿不到哪一段是已勾选的，
+ * 所以这里额外给一份「名称 + 是否完成」的清单；前端按名称与简介分段对应，
+ * 命中的分段加删除线，未命中的保持原样（手填摘要时这份清单为空）。
  */
-export function todoNamesOfArticle(md: unknown, max = 140): string {
+export function todoNameItemsOfArticle(md: unknown): Array<{ name: string; done: boolean }> {
   const text = stripBlockIds(String(md ?? '')) || '';
-  const names: string[] = [];
+  const items: Array<{ name: string; done: boolean }> = [];
   let inFence = false;
   let fenceMark = '';
   for (const raw of text.split('\n')) {
@@ -149,10 +149,21 @@ export function todoNamesOfArticle(md: unknown, max = 140): string {
     }
     if (inFence) continue;
     if (!/^\s*(?:[-*+]|\d+[.)])\s+\[(?:[ xX])\]\s*\S/.test(line)) continue;
-    // 复用 plainTextOf 剥掉 `- [ ]`、加粗、行内代码等标记，只留项目名
     const name = plainTextOf(line).replace(/\s+/g, ' ').trim();
-    if (name) names.push(name);
+    if (name) items.push({ name, done: /^\s*(?:[-*+]|\d+[.)])\s+\[[xX]\]/.test(line) });
   }
+  return items;
+}
+
+/**
+ * v1.4.1.1（需求）：待办列表的简介优先看「正文里的任务项名称」。
+ *
+ * 没有手填摘要时，任务列表的项目名本身就是这篇待办的提纲，
+ * 比正文首段更像简介；一条都没有（用户在正文里没写任务）时才回落到正文。
+ * 代码围栏里的 `- [ ]` 依然不算（同 countTodoTasks 的口径）。
+ */
+export function todoNamesOfArticle(md: unknown, max = 140): string {
+  const names = todoNameItemsOfArticle(md).map((it) => it.name);
   if (!names.length) return '';
   const joined = names.join(' · ');
   return joined.length > max ? `${joined.slice(0, max)}…` : joined;

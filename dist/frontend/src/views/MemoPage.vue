@@ -228,6 +228,27 @@
                     <div v-else-if="bootingNote" class="memo-blank">
                         <div v-loading="true" class="memo-boot-loading"></div>
                     </div>
+                    <!--
+                        v1.4.1.9（需求）：桌面端没打开任何记事时，右栏默认加载
+                        「笔记」分类下的记事列表（与「我的发布 → 笔记」同一份数据、同一套卡片），
+                        不再只放一个空态图标。移动端右栏在未选中时本来就不显示，保持原样。
+                    -->
+                    <div v-else-if="!isMobile" class="memo-blank memo-home">
+                        <div class="memo-home-head">
+                            <span class="memo-home-title">
+                                <font-awesome-icon icon="file-lines" />{{ $t('memo.allNotes') }}
+                            </span>
+                            <button type="button" class="memo-blank-btn" @click="openCreateDialog()">
+                                <font-awesome-icon icon="plus" />{{ $t('memo.createNote') }}
+                            </button>
+                        </div>
+                        <MemoBrowsePanel
+                            ref="homeList"
+                            :instance-id="instanceId"
+                            @open="openNote"
+                            @create="openCreateDialog()"
+                        />
+                    </div>
                     <div v-else class="memo-blank">
                         <font-awesome-icon icon="file-lines" class="memo-blank-icon" />
                         <p class="memo-blank-title">{{ $t('memo.pickOrCreate') }}</p>
@@ -377,6 +398,40 @@
                 </div>
             </div>
 
+            <!--
+                v1.4.1.8（需求）：普通文本 / 代码块默认字号。
+                正文基准从写死的 15px 改成可调，标题仍按 em 跟随正文缩放；
+                代码块只影响围栏代码，行内代码继续按正文的 0.92em 走。
+            -->
+            <div class="ms-field ms-row">
+                <div>
+                    <label class="ms-label">{{ $t('memo.textFontSize') }}</label>
+                    <p class="ms-tip">{{ $t('memo.textFontSizeTip') }}</p>
+                </div>
+                <el-input-number
+                    v-model="settingsDraft.styles.textSize"
+                    class="ms-num"
+                    :min="10"
+                    :max="32"
+                    :step="1"
+                    controls-position="right"
+                />
+            </div>
+            <div class="ms-field ms-row">
+                <div>
+                    <label class="ms-label">{{ $t('memo.codeFontSize') }}</label>
+                    <p class="ms-tip">{{ $t('memo.codeFontSizeTip') }}</p>
+                </div>
+                <el-input-number
+                    v-model="settingsDraft.styles.codeSize"
+                    class="ms-num"
+                    :min="9"
+                    :max="28"
+                    :step="1"
+                    controls-position="right"
+                />
+            </div>
+
             <!-- v1.3.1.2：滚动吸附（PC / 移动端各自独立） -->
             <div class="ms-field">
                 <label class="ms-label">{{ $t('memo.stickyTitle') }}</label>
@@ -436,6 +491,7 @@ import InstanceSwitchDialog from '@/components/InstanceSwitchDialog.vue';
 import MomentPublishDialog from '@/components/notes/MomentPublishDialog.vue';
 import MemoTree from '@/components/memo/MemoTree.vue';
 import MemoList from '@/components/memo/MemoList.vue';
+import MemoBrowsePanel from '@/components/article/MemoBrowsePanel.vue';
 import MemoEditor from '@/components/memo/MemoEditor.vue';
 import MemoCreateTypeDialog from '@/components/memo/MemoCreateTypeDialog.vue';
 import { DEFAULT_TOOLBAR_LINES, TOOLBAR_TOKENS, DEFAULT_INPUT_TOOLS, DEFAULT_CUSTOM_CSS, DEFAULT_STICKY } from '@/utils/memoEditorConfig';
@@ -447,7 +503,7 @@ import { setEmptyStackBackHandler } from '@/utils/layerStack';
 
 export default {
     name: 'MemoPage',
-    components: { DashboardTabs, MemoTree, MemoList, MemoEditor, MemoCreateTypeDialog, InstanceSwitchDialog, MomentPublishDialog },
+    components: { DashboardTabs, MemoTree, MemoList, MemoBrowsePanel, MemoEditor, MemoCreateTypeDialog, InstanceSwitchDialog, MomentPublishDialog },
     data() {
         return {
             isMobile: false,
@@ -492,7 +548,7 @@ export default {
                 slashLines: [],
                 historyInterval: 3,
                 // v1.3.1.2：样式与吸附默认值；v1.3.7 换新出厂值
-                styles: { h1: 1.75, h2: 1.45, h3: 1.24, h4: 1.1, h5: 1, h6: 0.94, lineHeight: 1.75, customCss: DEFAULT_CUSTOM_CSS },
+                styles: { h1: 1.75, h2: 1.45, h3: 1.24, h4: 1.1, h5: 1, h6: 0.94, lineHeight: 1.75, textSize: 15, codeSize: 13, customCss: DEFAULT_CUSTOM_CSS },
                 // v1.3.3.2：辅助栏吸附已移除，只剩工具栏 / 标题栏
                 sticky: JSON.parse(JSON.stringify(DEFAULT_STICKY)),
             },
@@ -506,7 +562,7 @@ export default {
                 selectionTools: '',
                 historyInterval: 3,
                 /* v1.3.1.2：标题与正文样式 */
-                styles: { h1: 1.75, h2: 1.45, h3: 1.24, h4: 1.1, h5: 1, h6: 0.94, lineHeight: 1.75, customCss: DEFAULT_CUSTOM_CSS },
+                styles: { h1: 1.75, h2: 1.45, h3: 1.24, h4: 1.1, h5: 1, h6: 0.94, lineHeight: 1.75, textSize: 15, codeSize: 13, customCss: DEFAULT_CUSTOM_CSS },
                 /* v1.3.2：自定义 CSS（草稿层单独放一份，确认后才写回 styles.customCss） */
                 customCss: '',
                 /* v1.3.1.2：PC / 移动端各自的吸附开关；v1.3.7 换新出厂值 */
@@ -625,7 +681,15 @@ export default {
          * 「不后退」本身由 edgeSwipeGuard 在 touchmove 上 preventDefault 完成，
          * 这里只把回调消费掉（返回 true），不再触发任何页面动作。
          */
-        setEmptyStackBackHandler(() => true);
+        setEmptyStackBackHandler(() => {
+            /*
+             * v1.4.1.9（需求）：聚焦块时 Esc 先退出聚焦。
+             * layerStack 的 Esc 监听挂在捕获阶段且会 stopPropagation，编辑器自己收不到，
+             * 只能在这里转一手；返回 true 表示这次 Esc 已被消费，不再往下走。
+             */
+            if (this.$refs.editor?.exitBlockFocusIfAny?.()) return true;
+            return true;
+        });
         try {
             this.instance = localStorage.getItem('gohub_instance_id') || '';
         } catch (e) {
@@ -1199,6 +1263,9 @@ export default {
                         h5: Number(editor?.styles?.h5) || 1,
                         h6: Number(editor?.styles?.h6) || 0.94,
                         lineHeight: Number(editor?.styles?.lineHeight) || 1.75,
+                        /* v1.4.1.8：普通文本 / 代码块默认字号（px） */
+                        textSize: Number(editor?.styles?.textSize) || 15,
+                        codeSize: Number(editor?.styles?.codeSize) || 13,
                         customCss: String(editor?.styles?.customCss || DEFAULT_CUSTOM_CSS),
                         // v1.4.1：编辑区背景色（空 = 出厂默认）
                         bgColor: String(editor?.styles?.bgColor || ''),
@@ -1230,7 +1297,7 @@ export default {
                     selectAudioLines: [],
                     selectFileLines: [],
                     historyInterval: 3,
-                    styles: { h1: 1.75, h2: 1.45, h3: 1.24, h4: 1.1, h5: 1, h6: 0.94, lineHeight: 1.75, customCss: DEFAULT_CUSTOM_CSS },
+                    styles: { h1: 1.75, h2: 1.45, h3: 1.24, h4: 1.1, h5: 1, h6: 0.94, lineHeight: 1.75, textSize: 15, codeSize: 13, customCss: DEFAULT_CUSTOM_CSS },
                     sticky: {
                         pc: { toolbar: false, title: false },
                         m: { toolbar: false, title: false },
@@ -1280,7 +1347,7 @@ export default {
                 customCss: String(this.editorSettings.styles?.customCss || ''),
                 bgColor: String(this.editorSettings.styles?.bgColor || ''),
                 styles: JSON.parse(JSON.stringify(this.editorSettings.styles || {
-                    h1: 1.75, h2: 1.45, h3: 1.24, h4: 1.1, h5: 1, h6: 0.94, lineHeight: 1.75, customCss: DEFAULT_CUSTOM_CSS,
+                    h1: 1.75, h2: 1.45, h3: 1.24, h4: 1.1, h5: 1, h6: 0.94, lineHeight: 1.75, textSize: 15, codeSize: 13, customCss: DEFAULT_CUSTOM_CSS,
                 })),
                 // 深拷贝：弹窗里改开关不能立刻影响编辑器，点「确定」才生效
                 sticky: JSON.parse(JSON.stringify(this.editorSettings.sticky || DEFAULT_STICKY)),
@@ -1370,7 +1437,7 @@ export default {
                 hardBreakOnEnter: !!this.settingsDraft.hardBreakOnEnter,
                 styles: {
                     ...JSON.parse(JSON.stringify(this.settingsDraft.styles || {
-                        h1: 1.75, h2: 1.45, h3: 1.24, h4: 1.1, h5: 1, h6: 0.94, lineHeight: 1.75, customCss: '',
+                        h1: 1.75, h2: 1.45, h3: 1.24, h4: 1.1, h5: 1, h6: 0.94, lineHeight: 1.75, textSize: 15, codeSize: 13, customCss: '',
                     })),
                     // v1.3.2：CSS 在草稿里是顶层字段，落库要挂回 styles 下
                     customCss: String(this.settingsDraft.customCss || ''),
@@ -1645,6 +1712,42 @@ export default {
     cursor: pointer;
 }
 /*
+ * v1.4.1.9（需求）：桌面端空态的「全部笔记」列表。
+ * .memo-blank 本来是居中空态，这里改成上对齐、整列拉伸，
+ * 让 MemoBrowsePanel（自带滚动）占满右栏剩余高度。
+ */
+.memo-home {
+    align-items: stretch;
+    justify-content: flex-start;
+    gap: 0;
+    min-height: 0;
+    overflow: hidden;
+    text-align: left;
+}
+.memo-home-head {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 12px 16px 6px;
+}
+.memo-home-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--el-text-color-primary);
+}
+.memo-home-head .memo-blank-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 12px;
+    font-size: 12.5px;
+}
+/*
  * v1.3.9.1：新建节点类型选择弹窗抽成公共组件 MemoCreateTypeDialog，
  * memo-create-* 样式随组件走（scoped 无法跨组件命中），这里不再保留。
  *
@@ -1821,6 +1924,24 @@ export default {
     align-items: center;
     justify-content: space-between;
     gap: 16px;
+}
+/*
+ * v1.4.1.9（需求）：编辑器设置里的两个字号输入框在手机上加长。
+ * 弹窗在手机上只有 94vw 宽，140px 的数字框太短；改成标签一行、输入框整行。
+ */
+.ms-num {
+    width: 140px;
+    flex: 0 0 auto;
+}
+@media (max-width: 768px) {
+    .ms-row {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 8px;
+    }
+    .ms-num {
+        width: 100% !important;
+    }
 }
 .ms-label {
     display: block;

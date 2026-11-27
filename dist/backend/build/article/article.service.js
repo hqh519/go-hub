@@ -283,12 +283,16 @@ let ArticleService = class ArticleService {
             const excerpt = String(r.excerpt || '').trim() ||
                 (String(r.type || type) === 'todo' ? (0, article_util_1.todoNamesOfArticle)(r.content, 140) : '') ||
                 (0, article_util_1.excerptOfArticle)(r.content, 140);
+            const excerptTasks = !String(r.excerpt || '').trim() && String(r.type || type) === 'todo'
+                ? (0, article_util_1.todoNameItemsOfArticle)(r.content)
+                : [];
             const folderIdOf = String(r.folderId || '');
             return {
                 id,
                 type: String(r.type || type),
                 title: String(r.title || ''),
                 excerpt,
+                excerptTasks,
                 folderId: folderIdOf,
                 folderName: folderIdOf ? folderMap.get(folderIdOf) || '' : '',
                 status: String(r.status || 'draft'),
