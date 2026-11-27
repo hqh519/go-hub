@@ -141,7 +141,7 @@
                         >{{ expanded[item.id] ? $t('notes.collapse') : $t('notes.showFull') }}</button>
                     </div>
 
-                    <!-- 附件缩略图：桌面一行 10 个、移动 6 个，最后一个叠 +N -->
+                    <!-- 附件缩略图：桌面一行 10 个、最后一个叠 +N；移动端全展示、超出屏宽横向滑动 -->
                     <div v-if="visibleFiles(item).length" class="reg-item-files">
                         <button
                             v-for="(f, fi) in visibleFiles(item)"
@@ -461,11 +461,19 @@ export default {
                 }
             }
         },
-        /** 一行只放 maxFiles 个，剩下的在最后一格叠 +N */
+        /**
+         * 一行放多少个附件。
+         * v1.4.1.10（需求）：移动端不再截断 —— 全部渲染，超出屏宽由容器横向滑动查看，
+         * 所以这里的数量只对桌面端（10 个 + 最后一格叠 +N）有效。
+         */
         visibleFiles(item) {
-            return ((item && item.attachmentViews) || []).slice(0, this.maxFiles);
+            const files = (item && item.attachmentViews) || [];
+            if (this.narrow) return files;
+            return files.slice(0, this.maxFiles);
         },
         hiddenCount(item) {
+            /* 移动端全展示，不再有「+N」 */
+            if (this.narrow) return 0;
             const n = ((item && item.attachmentViews) || []).length;
             return n > this.maxFiles ? n - this.maxFiles : 0;
         },
@@ -1265,12 +1273,32 @@ a.reg-item-marker:hover {
     text-decoration: underline;
 }
 
-/* 附件缩略图：一行，尺寸固定 1:1，超出部分在最后一格叠 +N */
+/* 附件缩略图：一行，尺寸固定 1:1，桌面超出部分在最后一格叠 +N */
 .reg-item-files {
     display: flex;
     gap: 6px;
     margin-top: 8px;
     overflow: hidden;
+}
+
+/*
+ * v1.4.1.10（需求）：移动端附件超过屏幕宽度时直接横向滑动。
+ * 原来这里是 overflow:hidden 硬裁 —— 第 7 个起就看不到了，点也点不着。
+ * 现在全部渲染、容器横向滚，滑动条隐藏（触屏本来也看不见）。
+ */
+@media (max-width: 768px) {
+    .reg-item-files {
+        overflow-x: auto;
+        overflow-y: hidden;
+        -webkit-overflow-scrolling: touch;
+        overscroll-behavior-x: contain;
+        scrollbar-width: none;
+        padding-bottom: 2px;
+    }
+
+    .reg-item-files::-webkit-scrollbar {
+        display: none;
+    }
 }
 
 .reg-item-file {

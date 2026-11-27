@@ -13,6 +13,10 @@
  *   · 桌面端：一个 keydown 捕获监听接管 Esc，同样只关栈顶一层，并阻止事件继续冒泡，
  *     避免 Element Plus 自己的 close-on-press-escape 再关一次。
  *
+ * v1.4.1.10：捕获阶段接管 Esc 会顺带吃掉「页面自己也要用 Esc」的场景
+ * （记事编辑器的「退出聚焦块」就这么失效过）。需要自用 Esc 的组件用
+ * registerEscPassthrough() 登记一个判定函数即可，详见该函数说明。
+ *
  * 栈顺序 = 注册顺序。后注册的在上面（灯箱先开、详情页后开 → 详情页在栈顶）。
  */
 
@@ -237,6 +241,81 @@ export function runEmptyStackBack() {
     }
 }
 
+/* ── v1.4.1.10：Esc「放行」白名单 ───────────────────────────── */
+
+/**
+ * 需要自己处理 Esc 的组件，在挂载时登记、卸载时注销。
+ *
+ * 背景：本模块在**捕获阶段**监听 Esc 并 stopPropagation / preventDefault，
+ * 组件内挂在冒泡阶段的键盘监听根本收不到 —— 记事编辑器的「聚焦块按 Esc 退出」
+ * 一开始就是这么失效的，当时只能在页面侧用空栈兜底转一手，属于绕路。
+ *
+ * 现在的约定：判定函数返回 true = 这一次 Esc 由页面自己用，
+ * 模块不拦截、不关层，事件照常冒泡（组件自己的 keydown 也能收到）。
+ *
+ * 生效范围：**只在没有可关闭的浮层时询问**。有弹窗 / 灯箱时仍然以「先关浮层」
+ * 为准，避免页面把本该关弹窗的一次 Esc 吃掉。栈顶标的 esc:false 的层本来就不拦，
+ * 也不走这里。
+ *
+ * @param {(e: KeyboardEvent) => boolean} fn 判定函数
+ * @returns {Function} 注销函数
+ */
+const escPassList = new Set()
+
+export function registerEscPassthrough(fn) {
+    if (typeof fn !== 'function') return () => {}
+    escPassList.add(fn)
+    /*
+     * 与 setEmptyStackBackHandler 同理：Esc 监听只在 install() 里装，
+     * 一个从没开过浮层的页面根本不会触发 install，这里得主动装一次。
+     */
+    install()
+    return () => { escPassList.delete(fn) }
+}
+
+/** 是否有页面声明「这条 Esc 我自己用」；单个判定抛错不影响整体 */
+function escPassthroughWanted(e) {
+    for (const fn of escPassList) {
+        try {
+            if (fn(e) === true) return true
+        } catch (err) {
+            /* 忽略单条判定异常 */
+        }
+    }
+    return false
+}
+
+/**
+ * v1.4.1.10：DOM 兜底的「是否还有可见浮层」。
+ *
+ * 有些弹窗没有通过 bindDialogLayers 登记（历史组件漏了），只看 layers 会误判成「无层」。
+ * 白名单一旦在这种情况下放行，页面就会抢掉本该关弹窗的那次 Esc
+ * —— 实测「编辑器设置」弹窗就是：一次 Esc 同时关了弹窗又退了聚焦块。
+ * 这里只认 Element Plus 的遮罩层：关闭时 display:none，打开时铺满视口，特征很稳定；
+ * 用尺寸而不是 offsetParent 判断（.el-overlay 是 fixed，offsetParent 恒为 null）。
+ */
+function hasVisibleOverlay() {
+    if (typeof document === 'undefined') return false
+    let list
+    try {
+        list = document.querySelectorAll('.el-overlay')
+    } catch (e) {
+        return false
+    }
+    for (let i = 0; i < list.length; i += 1) {
+        const el = list[i]
+        try {
+            const cs = window.getComputedStyle(el)
+            if (cs.display === 'none' || cs.visibility === 'hidden') continue
+            const r = el.getBoundingClientRect()
+            if (r.width > 2 && r.height > 2) return true
+        } catch (e) {
+            /* 忽略单个元素异常 */
+        }
+    }
+    return false
+}
+
 function install() {
     if (installed || typeof window === 'undefined') return
     installed = true
@@ -272,6 +351,15 @@ function install() {
          * 文件管理页批量选中状态下按 Esc = 取消选中（需求：批量选中时 Esc 取消选中）。
          */
         if (!layers.length) {
+            /*
+             * v1.4.1.10：页面声明「这条 Esc 我自己用」→ 原样放行。
+             * 不 preventDefault、不 stopPropagation，事件继续走到组件的 keydown；
+             * 判定函数通常顺手把动作做掉（见 MemoEditor 的退出聚焦块），
+             * 因此焦点不在组件内部时也能生效。
+             *
+             * 放行前先做一次 DOM 兜底：还有没登记的可见弹窗时，Esc 仍然归它。
+             */
+            if (!hasVisibleOverlay() && escPassthroughWanted(e)) return
             if (runEmptyStackBack()) {
                 e.preventDefault()
                 e.stopPropagation()

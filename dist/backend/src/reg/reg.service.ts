@@ -572,7 +572,8 @@ export class RegService {
       prisma.regEntry.findMany({
         where: where as any,
         include: {
-          tracker: { select: { id: true, name: true, valueType: true, unit: true, portion: true } },
+          /* v1.4.1.10：条件判断改从条目表取（列表卡片的 verdict 也按条目条件算） */
+          tracker: { select: { id: true, name: true, valueType: true, unit: true, portion: true, conditions: true } },
           tagLinks: { select: { tag: { select: { name: true } } } },
           markers: { select: { marker: { select: { name: true } } } },
         },
@@ -644,7 +645,13 @@ export class RegService {
     const map = views || null;
     /* v1.4.1.3：子清单组 / 条件判断 —— 解析成数组给前端直接用 */
     const subGroups = parseSubGroups(r.subGroups);
-    const conditions = parseConditions(r.conditions);
+    /*
+     * v1.4.1.10（需求）：条件判断是「条目级规则」，只存在 reg_trackers 上。
+     * 读取以条目为准；历史数据里 entry 上还留着早年每条一份的快照，
+     * 条目为空时回落一次，保证升级后老记录的判定结果不丢（迁移脚本会完成归并）。
+     */
+    const trackerConds = tracker && Array.isArray((tracker as any).conditions) ? (tracker as any).conditions : [];
+    const conditions = trackerConds.length ? trackerConds : parseConditions(r.conditions);
     const durationDays = this.durationDaysOf(r);
     /* 总数值：时长按「截止 - 起始」的天数打底，其余按 数值×份量 —— 两种情况都再加子清单组 */
     const total = String(tracker?.valueType || '') === 'duration'
@@ -776,9 +783,11 @@ export class RegService {
       ? Math.round(num(input.direction, 0))
       : 0;
     const signedAmount = direction === 1 ? Math.abs(amount) : (direction === -1 ? -Math.abs(amount) : amount);
-    /* v1.4.1.4：条目已有条件定义时以条目为准（表单里那个区块是锁定的） */
-    const trackerConds = parseConditions((row as any).conditions);
-    const effectiveConds = trackerConds.length ? trackerConds : normConditions(input.conditions);
+    /*
+     * v1.4.1.10（需求）：条件判断只存条目表（reg_trackers）。
+     * 上面 ensureTracker 已经在「新建条目」时把表单里的条件写进条目，
+     * 已有条目则在条目无条件时补写一次；这里不再往 reg_entries 存快照。
+     */
     /* v1.4.1.4：位置统一进 locations 字典（名称 → id），记录上只留 locationId */
     const place = await findOrCreateLocation(
       text(input.placeName, 80),
@@ -803,9 +812,8 @@ export class RegService {
         amount: signedAmount,
         quantity,
         direction,
-        /* v1.4.1.3：子清单组 / 条件判断随记录一起落库（JSON 文本列） */
+        /* v1.4.1.3：子清单组随记录一起落库（JSON 文本列）；条件判断改存条目表，不再写这里 */
         subGroups: JSON.stringify(normSubGroups(input.subGroups)),
-        conditions: JSON.stringify(effectiveConds),
         currency: REG_CURRENCIES.includes(String(input.currency || '')) ? String(input.currency || '') : '',
         attachments: JSON.stringify(Array.isArray(input.attachments) ? input.attachments.map(String).slice(0, 30) : []),
         docNoteId: String(input.docNoteId || ''),
@@ -863,12 +871,10 @@ export class RegService {
         nextLocationId = place ? place.id : '';
       }
     }
-    /* v1.4.1.4：条目已有条件定义时以条目为准（表单里那个区块是锁定的） */
-    const condRow = await prisma.regTracker.findUnique({ where: { id: nextTrackerId }, select: { conditions: true } });
-    const trackerConds = parseConditions(condRow?.conditions);
-    const nextConds = trackerConds.length
-      ? trackerConds
-      : (input.conditions === undefined ? null : normConditions(input.conditions));
+    /*
+     * v1.4.1.10（需求）：条件判断只存条目表，编辑登记不再改写 reg_entries.conditions。
+     * 表单里那个区块在编辑态本来就是锁定的（v1.4.1.9），要改条件去「条目管理 → 编辑条目」。
+     */
     const updated = await prisma.regEntry.update({
       where: { id: existed.id },
       data: {
@@ -886,9 +892,8 @@ export class RegService {
         ...(input.quantity === undefined || input.quantity === ''
           ? {}
           : { quantity: num(input.quantity, existed.quantity) }),
-        /* v1.4.1.3：子清单组 / 条件判断（给定才覆盖，空数组 = 清空） */
+        /* v1.4.1.3：子清单组（给定才覆盖，空数组 = 清空）；条件判断改存条目表，这里不再写 */
         ...(input.subGroups === undefined ? {} : { subGroups: JSON.stringify(normSubGroups(input.subGroups)) }),
-        ...(nextConds === null ? {} : { conditions: JSON.stringify(nextConds) }),
         ...(input.currency === undefined
           ? {}
           : { currency: REG_CURRENCIES.includes(String(input.currency)) ? String(input.currency) : existed.currency }),

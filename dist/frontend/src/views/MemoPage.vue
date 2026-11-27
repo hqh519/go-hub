@@ -683,11 +683,9 @@ export default {
          */
         setEmptyStackBackHandler(() => {
             /*
-             * v1.4.1.9（需求）：聚焦块时 Esc 先退出聚焦。
-             * layerStack 的 Esc 监听挂在捕获阶段且会 stopPropagation，编辑器自己收不到，
-             * 只能在这里转一手；返回 true 表示这次 Esc 已被消费，不再往下走。
+             * v1.4.1.10：聚焦块的 Esc 已改由编辑器自己登记「放行白名单」处理
+             * （见 MemoEditor.mounted），这里不再转手，只负责把边缘横滑 / Esc 消费掉。
              */
-            if (this.$refs.editor?.exitBlockFocusIfAny?.()) return true;
             return true;
         });
         try {

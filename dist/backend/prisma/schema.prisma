@@ -1160,8 +1160,11 @@ model RegEntry {
   /// v1.4.1.3：子清单组 —— JSON 数组 [{ name, direction, amount, quantity }]
   /// 总数值 = 主行 amount×quantity + Σ(子项 amount×quantity)（性质决定正负）
   subGroups   String    @default("[]")
-  /// v1.4.1.3：条件判断 —— JSON 数组 [{ op, value, result }]
+  /// v1.4.1.3：条件判断快照 —— JSON 数组 [{ op, value, result }]
   /// v1.4.1.9：多组同时命中时取「第一组」（按数组顺序从上往下，第一个命中的即为结果）
+  /// v1.4.1.10：条件判断已改为**只存条目表**（reg_trackers.conditions），这里不再写入。
+  /// 列保留只为兼容老数据：升级时迁移脚本会把历史快照归并到条目并清空本列，
+  /// 读取端（entryView）在条目为空时仍回落一次，避免漏网的旧记录丢掉判定结果。
   conditions  String    @default("[]")
   /// v1.3.5.8：'' 无 | CNY | USD
   currency    String    @default("")

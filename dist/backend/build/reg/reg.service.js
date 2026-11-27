@@ -371,7 +371,7 @@ let RegService = class RegService {
             prisma_1.prisma.regEntry.findMany({
                 where: where,
                 include: {
-                    tracker: { select: { id: true, name: true, valueType: true, unit: true, portion: true } },
+                    tracker: { select: { id: true, name: true, valueType: true, unit: true, portion: true, conditions: true } },
                     tagLinks: { select: { tag: { select: { name: true } } } },
                     markers: { select: { marker: { select: { name: true } } } },
                 },
@@ -426,7 +426,8 @@ let RegService = class RegService {
         const ids = parseArr(r.attachments);
         const map = views || null;
         const subGroups = parseSubGroups(r.subGroups);
-        const conditions = parseConditions(r.conditions);
+        const trackerConds = tracker && Array.isArray(tracker.conditions) ? tracker.conditions : [];
+        const conditions = trackerConds.length ? trackerConds : parseConditions(r.conditions);
         const durationDays = this.durationDaysOf(r);
         const total = String(tracker?.valueType || '') === 'duration'
             ? durationDays
@@ -541,8 +542,6 @@ let RegService = class RegService {
             ? Math.round(num(input.direction, 0))
             : 0;
         const signedAmount = direction === 1 ? Math.abs(amount) : (direction === -1 ? -Math.abs(amount) : amount);
-        const trackerConds = parseConditions(row.conditions);
-        const effectiveConds = trackerConds.length ? trackerConds : normConditions(input.conditions);
         const place = await (0, locations_1.findOrCreateLocation)(text(input.placeName, 80), String(input.instanceId || ''), owner, locations_1.LOCATION_TYPE.register);
         const created = await prisma_1.prisma.regEntry.create({
             data: {
@@ -561,7 +560,6 @@ let RegService = class RegService {
                 quantity,
                 direction,
                 subGroups: JSON.stringify(normSubGroups(input.subGroups)),
-                conditions: JSON.stringify(effectiveConds),
                 currency: exports.REG_CURRENCIES.includes(String(input.currency || '')) ? String(input.currency || '') : '',
                 attachments: JSON.stringify(Array.isArray(input.attachments) ? input.attachments.map(String).slice(0, 30) : []),
                 docNoteId: String(input.docNoteId || ''),
@@ -605,11 +603,6 @@ let RegService = class RegService {
                 nextLocationId = place ? place.id : '';
             }
         }
-        const condRow = await prisma_1.prisma.regTracker.findUnique({ where: { id: nextTrackerId }, select: { conditions: true } });
-        const trackerConds = parseConditions(condRow?.conditions);
-        const nextConds = trackerConds.length
-            ? trackerConds
-            : (input.conditions === undefined ? null : normConditions(input.conditions));
         const updated = await prisma_1.prisma.regEntry.update({
             where: { id: existed.id },
             data: {
@@ -628,7 +621,6 @@ let RegService = class RegService {
                     ? {}
                     : { quantity: num(input.quantity, existed.quantity) }),
                 ...(input.subGroups === undefined ? {} : { subGroups: JSON.stringify(normSubGroups(input.subGroups)) }),
-                ...(nextConds === null ? {} : { conditions: JSON.stringify(nextConds) }),
                 ...(input.currency === undefined
                     ? {}
                     : { currency: exports.REG_CURRENCIES.includes(String(input.currency)) ? String(input.currency) : existed.currency }),

@@ -1118,6 +1118,18 @@ const ZH = {
       ]
     },
     {
+      id: 'whatsnew-14110',
+      title: '九十、v1.4.1.10 更新要点',
+      intro: '这一版把登记的条件判断从「每条登记各存一份」改为统一记在条目上，升级时自动归并旧数据、判定结果不变；手机上登记卡片的附件超过屏宽可以横向滑动，不再只显示前几个；代码块关掉换行后左右滑动时，左侧行号会跟着一起滑。另外把 Esc 的处理统一到一套「放行白名单」上：页面需要自己用 Esc 的地方可以声明接管，弹窗打开时仍然优先关闭弹窗。',
+      items: [
+        { t: '条件判断改为记在条目上', d: '以前每次登记都会把条件判断复制一份存进这条记录里，同一个条目下有多少条登记就有多少份一模一样的规则，容易出现「条目条件改了、老记录还是老结果」。现在条件只维护在条目本身这一处：在「条目管理 → 编辑条目」改一次，这个条目下的所有登记（包括升级前的）都按新规则计算。' },
+        { t: '升级时自动整理旧数据', d: '升级时会把已经存在的条件自动归并到对应条目上，再清掉登记里的重复副本。判定结果与升级前一致，不需要手动处理，也不会丢数据。' },
+        { t: '手机端登记附件可以横向滑动', d: '「我的发布 → 登记」的卡片里，附件以前只显示前 6 个，再多就看不到了；现在全部显示，一行放不下时左右滑动查看，滑到尽头不会误触返回。桌面端仍保持「一行 10 个 + 最后一格叠 +N」的样式。' },
+        { t: '代码块横滑时行号跟着走', d: '代码块关掉「换行」后可以左右滑动长代码。以前只有代码在动，左侧行号定在原地，滑一段就错位；现在行号与代码同步平移，始终对得上。切回「换行」模式后自动回到原位。' },
+        { t: 'Esc 处理统一（放行白名单）', d: '过去编辑区的按键会被浮层逻辑整层拦下，页面想自己用 Esc 只能绕路。现在页面可以声明「这次 Esc 我自己处理」，例如聚焦块时按 Esc 直接退出；但只要还有弹窗或灯箱开着，Esc 仍然优先关闭最上面那一层，不会出现「一次按键关了两个东西」。' }
+      ]
+    },
+    {
       id: 'whatsnew-1419',
       title: '八十九、v1.4.1.9 更新要点',
       intro: '这一版把登记的条件判断规则定成「第一条命中的说了算」，并把它收进条目、只在条目第一次创建时能设；子清单与条件判断不再限条数，登记卡片上的结果值可以点开看是怎么算出来的。编辑器侧修好了代码块的白底配色、手机上复制不到内容、行号不跟字号缩放，新增「聚焦块」与刷新保留空行，代码块的两个字号输入框在手机上也不再挤。统计图表拆出独立的「分布图表」区域，待办简介给已完成项加删除线，记事本没选中任何一篇时桌面端直接列出「全部笔记」。',
@@ -2836,6 +2848,18 @@ const EN = {
         { t: 'Zero line and mobile tooltip', d: 'The value-0 grid line becomes a dashed line with theme-aware colour (light grey in dark mode so it does not disappear). Tapping outside the chart on a phone hides the tooltip.' },
         { t: 'No more manual cache clearing', d: 'The entry HTML is served with no-store while hashed assets stay immutable; a small version watcher compares the entry script and reloads once when a new build is detected. Upgrades are picked up on the next visit.' },
         { t: 'Upgrade compatibility', d: 'The register table gains a deleted_at column (NULL for all existing rows, meaning not deleted). The unit table was confirmed unused before being dropped. Nothing else changes, so existing data upgrades in place.' }
+      ]
+    },
+    {
+      id: 'en-whatsnew-14110',
+      title: '90. What is new in v1.4.1.10',
+      intro: 'This release moves register conditions from a per-entry copy onto the entry itself, merging existing data automatically on upgrade with identical verdicts. Register card attachments scroll horizontally on phones instead of being cut off, and code block line numbers now slide together with the code when wrapping is off. It also unifies Escape handling behind an opt-in pass-through list: pages can claim Escape for themselves, while open dialogs still close first.',
+      items: [
+        { t: 'Conditions live on the entry, not on every record', d: 'Every register used to store its own copy of the condition rules, so an entry with many records held many identical copies and editing the entry could leave older records on stale rules. Conditions are now maintained in one place: change them in Entry management → Edit entry and every record of that entry, including older ones, is judged by the new rules.' },
+        { t: 'Existing data is merged on upgrade', d: 'On upgrade, stored conditions are folded into their entries and the duplicated copies on records are cleared. Verdicts stay the same as before, nothing needs to be done by hand and no data is lost.' },
+        { t: 'Register attachments scroll sideways on phones', d: 'Register cards in My posts used to show only the first six attachments, hiding the rest. All attachments are now rendered and the row scrolls horizontally when it overflows, without triggering the back gesture at the ends. Desktop keeps the Ten plus a +N overlay.' },
+        { t: 'Line numbers slide with the code', d: 'With wrapping turned off, a long code block scrolls horizontally. The line numbers used to stay pinned to the left and drifted out of sync; they now translate together with the code and stay aligned. Turning wrapping back on restores them to their original position.' },
+        { t: 'Unified Escape handling', d: 'Escape used to be swallowed globally, so pages that needed it had to work around the layer stack. Pages can now declare that they handle Escape themselves, for example leaving block focus; while a dialog or lightbox is open, Escape still closes the top layer first, so one key press never closes two things at once.' }
       ]
     },
     {

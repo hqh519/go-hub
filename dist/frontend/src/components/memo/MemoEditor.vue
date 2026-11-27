@@ -1585,6 +1585,8 @@ import fetchWithAuth from '@/utils/fetchWithAuth';
 import { docToMd, mdToDoc, renderMarkdownSafe, plainTextOf } from '@/utils/markdown';
 /* v1.4.1.9：代码块复制改用全站统一的剪贴板工具（含移动端 http 环境的同步兜底） */
 import { copyText as copyToClipboard } from '@/utils/clipboard';
+/* v1.4.1.10：Esc 放行白名单 —— 聚焦块时这条 Esc 要归编辑器自己用 */
+import { registerEscPassthrough } from '@/utils/layerStack';
 import {
     saveNote,
     createNode as apiCreateNode,
@@ -3520,6 +3522,24 @@ const CodeBlockView = CodeBlock.extend({
                 }
                 return counts;
             };
+            /*
+             * v1.4.1.10（需求）：不换行时，横向滑动代码内容，行号也要跟着滑。
+             *
+             * 行号层挂在**外壳**上（不在 pre 里，见上面的说明），pre 自己横向滚动时
+             * 它一动不动，代码滚走后就与行号错位了。这里按 pre.scrollLeft 做反向位移，
+             * 让行号始终与代码保持同一个相对位置。
+             * transform 是合成属性、不触发重排，直接在 scroll 事件里同步写，
+             * 比再套一层 rAF 更跟手（rAF 会晚一帧，快速滑动时肉眼可见地飘）。
+             */
+            let linesScrollX = -1;
+            const syncLinesScroll = () => {
+                const x = pre.scrollLeft || 0;
+                if (x === linesScrollX) return;
+                linesScrollX = x;
+                lines.style.transform = x ? `translateX(${-x}px)` : '';
+            };
+            pre.addEventListener('scroll', syncLinesScroll, { passive: true });
+
             const renderLines = () => {
                 /*
                  * v1.3.4.1（需求）：换行模式也要显示行号。
@@ -3584,6 +3604,8 @@ const CodeBlockView = CodeBlock.extend({
                  */
                 const prePad = parseFloat(window.getComputedStyle(pre).paddingTop) || 0;
                 lines.style.top = `${barH + prePad}px`;
+                /* v1.4.1.10：重排后把行号层拉回与代码一致的横向位置（折叠 / 展开 / 切换换行后尤其需要） */
+                syncLinesScroll();
             };
             const scheduleLines = () => {
                 if (linesRaf) return;
@@ -3711,6 +3733,8 @@ const CodeBlockView = CodeBlock.extend({
                         cancelAnimationFrame(linesRaf);
                         linesRaf = 0;
                     }
+                    /* v1.4.1.10：摘掉行号跟随横向滚动的监听 */
+                    pre.removeEventListener('scroll', syncLinesScroll);
                 },
             };
         };
@@ -4954,6 +4978,15 @@ export default {
     },
     mounted() {
         this.createEditor();
+        /*
+         * v1.4.1.10（需求）：Esc 放行白名单。
+         * layerStack 在**捕获阶段**接管 Esc 并 stopPropagation，编辑器内的键盘监听收不到，
+         * 上一版只能在记事页的 emptyStackBack 里转一手。现在改为在这里直接登记：
+         *   · 没有浮层时，判定函数返回 true → layerStack 不拦截，Esc 照常冒泡；
+         *   · 判定函数顺手把聚焦退掉，因此焦点不在编辑器内部时同样生效；
+         *   · 有弹窗 / 灯箱时仍以「先关浮层」为准（白名单只在无层时询问）。
+         */
+        this._unEscPass = registerEscPassthrough(() => this.exitBlockFocusIfAny());
         /* v1.3.5.2：公式块点击编辑 —— NodeView 只派发位置，这里统一弹窗写回 */
         this.onMathEditEvent = (e) => this.editMathBlock(e && e.detail ? e.detail.pos : -1);
         window.addEventListener('gh-math-edit', this.onMathEditEvent);
@@ -5012,12 +5045,12 @@ export default {
             // v1.3.2（需求）：Esc 收起所有编辑区浮层
             if (String(e.key) === 'Escape') {
                 /*
-                 * v1.4.1.9（需求）：聚焦块也归到这一处收尾。
-                 * 只挂在 editorProps.handleKeyDown 上不够 —— 点完行级栏菜单后焦点可能不在
-                 * 编辑器里，按键根本进不到 ProseMirror；而且 Esc 常被浮层先 preventDefault。
-                 * 放到 window 这一层，两种情况都能退出。
+                 * v1.4.1.9：聚焦块曾经也在这里收尾（焦点不在编辑器时也能退出）。
+                 * v1.4.1.10 改由 layerStack 的「Esc 放行白名单」负责（见 mounted）——
+                 * 挂在这里会把**弹窗的 Esc** 一起吃掉：弹窗标了 esc:false、layerStack
+                 * 不拦截，事件照样冒到 window，一次 Esc 就同时关了弹窗又退了聚焦块。
+                 * 那些编辑器内的浮层（引用 / 斜杠 / 右键菜单）继续在这里收，没有副作用。
                  */
-                if (this.blockFocusOn) this.clearBlockFocus();
                 this.closeRef();
                 this.closeSlash();
                 this.closeCtxMenu();
@@ -5283,6 +5316,11 @@ export default {
     },
     beforeUnmount() {
         window.removeEventListener('keydown', this.onKeydownGlobal);
+        /* v1.4.1.10：注销 Esc 放行白名单，避免组件销毁后旧判定仍被调用 */
+        if (typeof this._unEscPass === 'function') {
+            try { this._unEscPass(); } catch (e) { /* 忽略 */ }
+            this._unEscPass = null;
+        }
         // v1.4.1.3：解绑输入法上屏兜底（原生监听，绑在编辑器 DOM 上）
         if (typeof this.unbindImeFix === 'function') this.unbindImeFix();
         if (this.onMathEditEvent) window.removeEventListener('gh-math-edit', this.onMathEditEvent);
@@ -7360,11 +7398,11 @@ export default {
             this.blockFocusPos = 0;
         },
         /**
-         * v1.4.1.9：给页面层的 Esc 兜底用。
+         * v1.4.1.9：退出聚焦块的「幂等入口」。
          *
-         * layerStack 在捕获阶段就把 Esc 吃掉了（preventDefault + stopPropagation），
-         * 记事页里连 window 的 keydown 都收不到，所以「Esc 退出聚焦」必须由页面
-         * 的 emptyStackBack 回调转进来。返回 true = 这次 Esc 已被消费。
+         * v1.4.1.10 起由 layerStack 的 Esc 放行白名单直接调用（见 mounted），
+         * 不再依赖页面侧 emptyStackBack 转手。返回 true = 当前确实处于聚焦态、
+         * 且已经被这次调用退出。
          */
         exitBlockFocusIfAny() {
             if (!this.blockFocusOn) return false;
@@ -13900,6 +13938,8 @@ export default {
     opacity: 0.7;
     user-select: none;
     pointer-events: none;
+    /* v1.4.1.10（需求）：不换行时行号随代码横向滚动（transform 由 NodeView 同步写入） */
+    will-change: transform;
 }
 .me-wysiwyg :deep(.gh-cb-lines > span) {
     display: flex;
