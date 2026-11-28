@@ -1118,6 +1118,19 @@ const ZH = {
       ]
     },
     {
+      id: 'whatsnew-14113',
+      title: '九十三、v1.4.1.13 更新要点',
+      intro: '这一版主要是四处修补：从「我的发布 → 登记」点编辑时，带条件判断的条目会白屏打不开；手机上长按节点菜单关掉一次后就再也弹不出来；登记列表里「位置」和「标记」的位置不顺手；登记表单里「标签」夹在人物与位置中间。全部修好后，列表顺序是「时间 → 位置 → 条目 → 详情 → 标记 → 发生对象 → 标签」，表单底部是「位置 → 标记 → 标签」。',
+      items: [
+        { t: '编辑登记页不再白屏', d: '带条件判断的条目，点「编辑」会跳到空白页 —— 原因是上一版新增的「结果名+结果值+单位」拼接函数被写进了 computed，Vue 把它当成只读属性求值，求值结果不是函数；列表一旦要显示命中的条件结果就抛错，整个页面渲染中断。现在把它挪到 methods，逻辑没变，编辑页恢复正常；没有配条件的条目本来就不受影响，所以之前只有一部分条目打不开。' },
+        { t: '手机长按菜单可以反复弹出', d: '以前长按弹出的菜单，点外面或滚动页面关掉后，再长按同一个节点就不弹了。问题出在状态上：判断「这次长按要吃掉的点击」用的是布尔标记，而安卓长按往往不补发 click，标记就一直挂着；菜单的关闭又依赖手势尾巴上的 click，只能靠一个时间窗去挡，时序一变就关不掉或关错。现在长按改用 pointer 事件，每次按下都重置计时器与坐标；「吃掉一次点击」改成时间戳，过期自动失效；关闭菜单改由 document 上的按下事件统一处理，不再依赖手势尾巴。' },
+        { t: '列表里的位置独占一行', d: '「我的发布 → 登记」的卡片里，位置从首行拆出来，单独占时间的下一行。以前只有手机上靠样式强行换行，电脑上仍和数值挤在一行；现在所有终端一致。' },
+        { t: '列表里的标记排到发生对象前面', d: '标记原来跟在「@条目」下面，和卡片底部的「发生对象 / 关联对象」隔着详情与附件。现在标记并入底部信息块，顺序固定为「标记 → 发生对象 / 关联对象 → 标签」。' },
+        { t: '表单里的标签挪到标记下面', d: '登记表单底部原来是「发生对象 / 关联对象 → 标签 → 位置 → 标记」，标签夹在中间。现在改成「位置 → 标记 → 标签」，填完标记顺手就能加标签。字段与保存逻辑都没有变。' },
+        { t: '升级兼容', d: '本版没有新增表、没有新增列、没有迁移，直接覆盖代码或镜像即可；历史登记、记事、标签与既有链接都不受影响。' }
+      ]
+    },
+    {
       id: 'whatsnew-14112',
       title: '九十二、v1.4.1.12 更新要点',
       intro: '这一版把登记表单里的六项基础字段（条目、类型、单位、分母、描述、条件判断）彻底收口到条目表：只要条目上那一项还是空的，就能在提交页里填，非空才锁到「编辑条目」里改。新增「时长单位」（时/分/秒/天/月/年），时长统计、列表与图表全部按这个单位换算。条件判断多了「结果值」和「单位」，列表直接显示成「奖励5元」。记事侧补上节点字号，节点菜单重排并修好了手机上长按菜单一闪就消失的问题；编辑器拖选文本时不再弹工具条，默认字号调成 18 / 14。',
@@ -2891,6 +2904,19 @@ const EN = {
         { t: 'Zero line and mobile tooltip', d: 'The value-0 grid line becomes a dashed line with theme-aware colour (light grey in dark mode so it does not disappear). Tapping outside the chart on a phone hides the tooltip.' },
         { t: 'No more manual cache clearing', d: 'The entry HTML is served with no-store while hashed assets stay immutable; a small version watcher compares the entry script and reloads once when a new build is detected. Upgrades are picked up on the next visit.' },
         { t: 'Upgrade compatibility', d: 'The register table gains a deleted_at column (NULL for all existing rows, meaning not deleted). The unit table was confirmed unused before being dropped. Nothing else changes, so existing data upgrades in place.' }
+      ]
+    },
+    {
+      id: 'en-whatsnew-14113',
+      title: '93. What is new in v1.4.1.13',
+      intro: 'This release fixes four things: editing an entry that has conditions could open a blank page from My Posts - Register; the mobile long-press menu on the notes tree stopped opening after being closed once; the place and marker lines in the register list were in awkward positions; and Tags sat between the people fields and Place in the register form. The list now reads time -> place -> item -> detail -> marker -> subject -> tags, and the form bottom reads place -> marker -> tags.',
+      items: [
+        { t: 'Edit register no longer renders a blank page', d: 'Opening an entry that has conditions showed only the header - the previous release put the "name + value + unit" helper into computed, where Vue evaluates it as a read-only getter, so it was no longer a function. As soon as the page tried to render the matched condition it threw, which aborted the whole render. It now lives in methods with unchanged logic; entries without conditions were never affected, which is why only some entries failed.' },
+        { t: 'The mobile long-press menu opens every time', d: 'After closing the menu by tapping outside or scrolling, long-pressing a node again did nothing. The cause was state: a boolean flag was used to swallow the click after a long press, but Android often does not send that click, so the flag stayed on; closing the menu relied on the tail of the same gesture and had to be filtered by a time window. Long press now uses pointer events, resetting the timer and coordinates on every press; the swallow flag became an expiring timestamp; and closing moved to a document-level pointerdown handler instead of gesture tails.' },
+        { t: 'Place gets its own line in the list', d: 'In My Posts - Register the place moved out of the first row and now sits on the line below the timestamp. Previously only phones wrapped it via CSS while desktop kept it inline; all layouts now match.' },
+        { t: 'Marker now precedes the subject', d: 'The marker used to follow the item name, separated from the subject/related row by the detail text and attachments. It now joins the bottom metadata block, so the order is marker -> subject -> tags.' },
+        { t: 'Tags moved below the marker in the form', d: 'The form bottom used to be subject -> tags -> place -> marker. It is now place -> marker -> tags, so a tag can be added right after the marker. Fields and save logic are unchanged.' },
+        { t: 'Upgrade notes', d: 'No new tables, columns or migrations. Overwrite the code or image; existing entries, notes, tags and links are unaffected.' }
       ]
     },
     {

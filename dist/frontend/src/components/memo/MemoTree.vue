@@ -96,10 +96,10 @@
                         class="mt-node"
                         :class="{ 'is-current': data.id === active, 'is-system': data.isSystem }"
                         @contextmenu.prevent.stop="openCtxMenu($event, data)"
-                        @touchstart.passive="onNodeTouchStart($event, data)"
-                        @touchend="onNodeTouchEnd"
-                        @touchmove="onNodeTouchEnd"
-                        @touchcancel="onNodeTouchEnd"
+                        @pointerdown="onNodePressStart($event, data)"
+                        @pointermove.passive="onNodePressMove"
+                        @pointerup="onNodePressEnd"
+                        @pointercancel="onNodePressEnd"
                     >
                         <span class="mt-node-main" @click.stop="onNodeClick(data)">
                             <font-awesome-icon :icon="iconOf(data)" class="mt-node-icon" />
@@ -267,15 +267,15 @@
             桌面端右键、移动端长按同一个节点都会弹这里；遮罩点一下即收。
             v1.4.1.12（需求）：移动端长按弹出的菜单会立马消失 —— 原因是同一次长按手势的
             尾巴（安卓 ~500ms 的 contextmenu、手指抬起后合成的 click）会落在刚铺上的遮罩上，
-            等于自己把自己关掉。所以遮罩的关闭统一走 onCtxMaskClick，弹出后极短时间内
-            一律忽略；滚动页面也算关闭（见 onCtxMaskWheel / onGlobalScrollClose）。
+            等于自己把自己关掉。所以遮罩上不再挂 click / contextmenu，关闭统一走
+            onDocPointerDown（新的一次按下）+ 滚动 + 拖动；长按手势的尾巴不会命中这里。
+            v1.4.1.13（需求）：关掉菜单后再次长按弹不出来 —— 长按改用 pointer 事件，
+            每次按下都重置计时器与坐标；「吃掉一次 click」改成时间戳，过期自动失效。
         -->
         <teleport to="body">
             <div
                 v-if="ctxMenu.open"
                 class="mt-ctx-mask"
-                @click="onCtxMaskClick"
-                @contextmenu.prevent="onCtxMaskClick"
                 @wheel.passive="onCtxMaskWheel"
                 @touchstart.passive="onCtxMaskTouchStart"
                 @touchmove.passive="onCtxMaskTouchMove"
@@ -445,10 +445,13 @@ export default {
     mounted() {
         this.syncDesktop();
         window.addEventListener('resize', this.syncDesktop);
+        /* v1.4.1.13：点菜单之外关闭（捕获阶段，先于页面上的其它点击处理） */
+        document.addEventListener('pointerdown', this.onDocPointerDown, true);
         this.reload();
     },
     beforeUnmount() {
         window.removeEventListener('resize', this.syncDesktop);
+        document.removeEventListener('pointerdown', this.onDocPointerDown, true);
         document.removeEventListener('scroll', this.onGlobalScrollClose, true);
         this.clearLongPress();
     },
@@ -676,12 +679,12 @@ export default {
          * 点有子级的目录只展开 / 收起一级，不再跳去打开这篇记事。
          */
         onNodeClick(data) {
-            /* v1.4.1.7：长按弹出的菜单吃掉随后那一次 click，避免又跳去打开记事 */
-            if (this._lpFired) {
-                this._lpFired = false;
-                this.clearLongPress();
-                return;
-            }
+            /*
+             * v1.4.1.13：长按弹出的菜单吃掉随后那一次 click，避免又跳去打开记事。
+             * 用时间戳而不是布尔标记 —— 安卓长按常常不补发 click，布尔标记会一直挂着，
+             * 导致下一次正常点击节点没反应。时间戳过期自动失效。
+             */
+            if (Date.now() < (this._swallowClickUntil || 0)) return;
             if (this.settings.clickFolderExpand && this.hasChildren(data)) {
                 const store = this.$refs.tree && this.$refs.tree.store;
                 const nm = store && store.nodesMap ? store.nodesMap[data.id] : null;
@@ -724,31 +727,19 @@ export default {
                 hasChildren: this.hasChildren(data),
             };
             /*
-             * v1.4.1.12：记下弹出时刻，并挂一个全捕获的滚动监听。
-             * 同一手势尾巴上的 click / contextmenu 会打到遮罩，用 _ctxOpenedAt 把这段
-             * 时间窗挡掉；页面一滚动就收菜单（捕获阶段才能收到内部滚动容器的 scroll）。
+             * v1.4.1.13：长按弹出后，用时间戳决定「要不要吃掉随后那一次 click」。
+             * 以前用布尔标记 + 600ms 时间窗：布尔标记要等到一次 click 才复位，
+             * 而安卓长按往往不补发 click，标记就一直挂着；遮罩上的 click 又常被
+             * 时间窗挡掉，于是状态越积越乱，关掉一次菜单后再长按就弹不出来。
+             * 现在只用时间戳（过期自动失效），并且关闭菜单统一走 onDocPointerDown，
+             * 不再依赖手势尾巴上的 click / contextmenu。
              */
-            this._ctxOpenedAt = Date.now();
+            this._swallowClickUntil = Date.now() + 800;
             this._ctxTouchY = null;
             document.addEventListener('scroll', this.onGlobalScrollClose, true);
         },
-        /** 菜单弹出后是否已经过了「同一次手势」的时间窗 */
-        ctxSettled() {
-            return Date.now() - (this._ctxOpenedAt || 0) > 600;
-        },
-        /**
-         * v1.4.1.12（需求）：遮罩上的点击才关菜单。
-         * 刚弹出 600ms 内收到的 click / contextmenu 属于长按手势本身（安卓长按会在
-         * ~500ms 触发 contextmenu，手指抬起还会补一次 click），必须忽略，
-         * 否则菜单一出现就被自己关掉。
-         */
-        onCtxMaskClick() {
-            if (!this.ctxSettled()) return;
-            this.closeCtxMenu();
-        },
         /** 鼠标滚轮滚页面 = 关菜单 */
         onCtxMaskWheel() {
-            if (!this.ctxSettled()) return;
             this.closeCtxMenu();
         },
         onCtxMaskTouchStart(event) {
@@ -757,7 +748,6 @@ export default {
         },
         /** 手指在遮罩上拖动超过 10px 视为滚动页面，收菜单 */
         onCtxMaskTouchMove(event) {
-            if (!this.ctxSettled()) return;
             const t = event?.touches && event.touches[0];
             if (!t) return;
             if (this._ctxTouchY == null) {
@@ -768,31 +758,55 @@ export default {
         },
         /** 页面（含任意内部滚动容器）一滚动就收菜单 */
         onGlobalScrollClose() {
-            if (!this.ctxMenu.open || !this.ctxSettled()) return;
+            if (!this.ctxMenu.open) return;
+            this.closeCtxMenu();
+        },
+        /**
+         * v1.4.1.13（需求）：点击菜单之外关闭。
+         * 用 document 捕获阶段的 pointerdown，而不是遮罩的 click ——
+         * 长按手势尾巴上的 click / contextmenu 落在遮罩上时不会被误判成「点外面」；
+         * 同时任何一次新的按下都能可靠关掉菜单，不需要 600ms 时间窗。
+         */
+        onDocPointerDown(event) {
+            if (!this.ctxMenu.open) return;
+            const t = event?.target;
+            if (t && t.closest && t.closest('.mt-ctx')) return;
             this.closeCtxMenu();
         },
         closeCtxMenu() {
+            this.clearLongPress();
             if (this.ctxMenu.open) this.ctxMenu = { ...this.ctxMenu, open: false };
             document.removeEventListener('scroll', this.onGlobalScrollClose, true);
             this._ctxTouchY = null;
-            /* 菜单收起来后把「吃掉下一次点击」的开关放掉，避免下次点节点没反应 */
-            this._lpFired = false;
         },
-        /** 移动端长按（500ms）弹菜单；手指一动就取消，不影响滚动 / 拖拽 */
-        onNodeTouchStart(event, data) {
+        /**
+         * 长按（500ms）弹菜单。
+         * v1.4.1.13：改用 pointer 事件 —— 每次按下都无条件重置计时器与坐标，
+         * 不再依赖 touchstart / touchend 的配对，也就不会出现「关掉一次后再也弹不出来」。
+         * 手指移动超过 8px 视为滚动 / 拖拽，取消长按；鼠标左键不参与（桌面端走右键）。
+         */
+        onNodePressStart(event, data) {
             this.clearLongPress();
-            const t = event?.touches && event.touches[0];
-            if (!t || !data?.id) return;
-            const x = t.clientX;
-            const y = t.clientY;
-            this._lpFired = false;
+            if (!data?.id) return;
+            if (event && event.pointerType === 'mouse') return;
+            this._lpStartX = Number(event?.clientX) || 0;
+            this._lpStartY = Number(event?.clientY) || 0;
+            this._lpData = data;
             this._lpTimer = setTimeout(() => {
                 this._lpTimer = null;
-                this._lpFired = true;
-                this.showCtxAt(x, y, data);
+                const d = this._lpData;
+                this._lpData = null;
+                if (!d) return;
+                this.showCtxAt(this._lpStartX, this._lpStartY, d);
             }, 500);
         },
-        onNodeTouchEnd() {
+        onNodePressMove(event) {
+            if (!this._lpTimer) return;
+            const dx = (Number(event?.clientX) || 0) - (this._lpStartX || 0);
+            const dy = (Number(event?.clientY) || 0) - (this._lpStartY || 0);
+            if (Math.sqrt(dx * dx + dy * dy) > 8) this.clearLongPress();
+        },
+        onNodePressEnd() {
             this.clearLongPress();
         },
         clearLongPress() {
@@ -800,6 +814,7 @@ export default {
                 clearTimeout(this._lpTimer);
                 this._lpTimer = null;
             }
+            this._lpData = null;
         },
         ctxAction(action) {
             const { id, title } = this.ctxMenu;

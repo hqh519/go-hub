@@ -399,28 +399,11 @@
                     />
                 </div>
 
-                <!-- 标签：空格与回车都能确认 -->
-                <div class="reg-cell reg-span-6">
-                    <span class="reg-cell-label">{{ $t('reg.fieldTags') }}</span>
-                    <el-select
-                        v-model="form.tags"
-                        class="reg-plain reg-full"
-                        multiple
-                        filterable
-                        allow-create
-                        default-first-option
-                        :reserve-keyword="false"
-                        :placeholder="$t('reg.fieldTagsPh')"
-                        @keydown="onTagKeydown"
-                    >
-                        <el-option v-for="t in tagOptions" :key="t" :label="t" :value="t" />
-                    </el-select>
-                </div>
-
                 <!--
                     v1.4.1.7（需求）：位置（原「地点」）挪到「标签」的下一行，
                     数据仍落共用的 locations 字典，候选走两段式：
                     聚焦未输入只给登记这一类，输入后跨全实例所有类型。
+                    v1.4.1.13（需求）：顺序调整为「发生对象 / 关联对象 → 位置 → 标记 → 标签」。
                 -->
                 <div class="reg-cell reg-span-6">
                     <span class="reg-cell-label">{{ $t('reg.fieldPlace') }}</span>
@@ -440,6 +423,7 @@
                     （type=register，按「用户 + 实例 + 内容类型」隔离）。
                     v1.4.1.7（需求）：整行从「标签」下方移到「条件判断」的下一行。
                     v1.4.1.8（需求）：再挪到「位置」的下一行，成为表单最后一项。
+                    v1.4.1.13（需求）：标签移到本行下面 —— 顺序变成「位置 → 标记 → 标签」。
                 -->
                 <div class="reg-cell reg-span-6">
                     <span class="reg-cell-label">{{ $t('reg.fieldMarker') }}</span>
@@ -456,6 +440,24 @@
                             <font-awesome-icon icon="highlighter" class="reg-marker-icon" />
                         </template>
                     </el-autocomplete>
+                </div>
+
+                <!-- v1.4.1.13（需求）：标签放到「标记」行的下一行（空格与回车都能确认） -->
+                <div class="reg-cell reg-span-6">
+                    <span class="reg-cell-label">{{ $t('reg.fieldTags') }}</span>
+                    <el-select
+                        v-model="form.tags"
+                        class="reg-plain reg-full"
+                        multiple
+                        filterable
+                        allow-create
+                        default-first-option
+                        :reserve-keyword="false"
+                        :placeholder="$t('reg.fieldTagsPh')"
+                        @keydown="onTagKeydown"
+                    >
+                        <el-option v-for="t in tagOptions" :key="t" :label="t" :value="t" />
+                    </el-select>
                 </div>
             </div>
 
@@ -764,16 +766,6 @@ export default {
             const hit = VALUE_TYPES.find((t) => t.value === String(this.form.valueType || ''));
             return this.$t(hit ? hit.hint : 'reg.typeHintFlow');
         },
-        /** 条件结果的展示文本：结果名 + 结果值 + 单位（与后端 condResultText 一致） */
-        condResultTextOf(c) {
-            const name = String((c && c.result) || '').trim();
-            if (!name) return '';
-            const raw = c.resultValue;
-            const hasVal = !(raw === undefined || raw === null || String(raw).trim() === '');
-            const val = hasVal ? String(Math.round(numOf(raw) * 10000) / 10000) : '';
-            const unit = String((c && c.resultUnit) || '').trim();
-            return `${name}${val}${unit}`;
-        },
         /**
          * 条件判断的即时结果：按顺序取**第一个**命中的（与后端 verdictOf 一致）。
          * v1.4.1.9（需求）：多条同时命中改为以第一组为准。
@@ -847,6 +839,21 @@ export default {
         this.bootstrap();
     },
     methods: {
+        /**
+         * 条件结果的展示文本：结果名 + 结果值 + 单位（与后端 condResultText 一致）。
+         * v1.4.1.13：带参函数必须放 methods —— 放进 computed 会被当成 getter 求值，
+         * 求值后变成 undefined，verdictPreview 一调就抛「is not a function」，
+         * 整个编辑页因此渲染失败（白屏）。
+         */
+        condResultTextOf(c) {
+            const name = String((c && c.result) || '').trim();
+            if (!name) return '';
+            const raw = c.resultValue;
+            const hasVal = !(raw === undefined || raw === null || String(raw).trim() === '');
+            const val = hasVal ? String(Math.round(numOf(raw) * 10000) / 10000) : '';
+            const unit = String((c && c.resultUnit) || '').trim();
+            return `${name}${val}${unit}`;
+        },
         /**
          * v1.4.1.3：页面入口 —— 路由参数决定是新建还是编辑。
          *   /reg/new?instanceId=xxx&tracker=条目名

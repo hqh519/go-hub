@@ -72,12 +72,13 @@
                         <span class="reg-item-time">{{ fmtTime(item.occurredAt) }}</span>
                         <!-- v1.4.1.12（需求）：时间项后面加载登记类型（流水 / 存量 / 计数 / 时长 / 比值 / 单价） -->
                         <span class="reg-item-type">{{ typeShort(item) }}</span>
-                        <span v-if="item.placeName" class="reg-item-place">
-                            <font-awesome-icon icon="location-dot" />{{ item.placeName }}
-                        </span>
+                        <!--
+                            v1.4.1.13（需求）：位置从首行拆出来，单独占「时间」的下一行
+                            （所有终端一致；以前只在移动端靠 flex order 换行）。
+                        -->
                         <!--
                             v1.4.1.11（需求）：标记从首行移到「条目」的下一行（见下方 markline），
-                            此处只保留时间 / 类型 / 位置 / 数值 / 时长 / 条件结果。
+                            此处只保留时间 / 类型 / 数值 / 时长 / 条件结果。
                         -->
                         <!--
                             v1.4.1.4（需求）：数值改成可点击 —— 点开看「默认数值 + 全部子清单组 + 合计」。
@@ -112,6 +113,13 @@
                         </button>
                     </div>
 
+                    <!-- v1.4.1.13（需求）：位置独占「时间」的下一行 -->
+                    <div v-if="item.placeName" class="reg-item-placeline">
+                        <span class="reg-item-place">
+                            <font-awesome-icon icon="location-dot" />{{ item.placeName }}
+                        </span>
+                    </div>
+
                     <!-- v1.3.5.10：条目挪到时间行的下一行，并带上「上次 … / … 天前」 -->
                     <!-- v1.3.6：点条目前往 /reg?tracker=条目名（新标签页）；不加粗 -->
                     <div class="reg-item-sub">
@@ -125,13 +133,6 @@
                         <span v-else class="reg-item-marker">@{{ item.trackerName }}</span>
                         <span v-if="!trashMode && item.prev" class="reg-item-prev">
                             ({{ $t('reg.lastTime', { amount: fmtPrev(item), days: prevDays(item) }) }})
-                        </span>
-                    </div>
-
-                    <!-- v1.4.1.11（需求）：标记独立成行，紧跟在条目名的下一行 -->
-                    <div v-if="item.markerName" class="reg-item-markline">
-                        <span class="reg-item-mark">
-                            <font-awesome-icon icon="highlighter" />{{ item.markerName }}
                         </span>
                     </div>
 
@@ -195,8 +196,15 @@
                         标签行：复用瞬间的胶囊样式，点标签直接筛选；末尾「更多」菜单。
                         v1.4.1.11（需求）：发生对象 / 关联对象从这一行挪到它的上一行，
                         标签单独占一行，扫标签时不跟人名混在一起。
+                        v1.4.1.13（需求）：标记挪到这一块的最前面 ——
+                        顺序变成「标记 → 发生对象 → 标签」，标记始终在发生对象之前。
                     -->
                     <div class="reg-item-meta">
+                        <div v-if="item.markerName" class="reg-item-markline">
+                            <span class="reg-item-mark">
+                                <font-awesome-icon icon="highlighter" />{{ item.markerName }}
+                            </span>
+                        </div>
                         <div v-if="item.subjectName || item.relatedName" class="reg-item-people">
                             <span v-if="item.subjectName">{{ $t('reg.fieldSubject') }}：{{ item.subjectName }}</span>
                             <span v-if="item.relatedName">{{ $t('reg.fieldRelated') }}：{{ item.relatedName }}</span>
@@ -1285,6 +1293,18 @@ export default {
     vertical-align: middle;
 }
 
+/* v1.4.1.13（需求）：位置独占「时间」的下一行（所有终端一致） */
+.reg-item-placeline {
+    margin-top: 3px;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--el-text-color-secondary);
+}
+.reg-item-placeline .reg-item-place {
+    display: inline-flex;
+    align-items: center;
+}
+
 /* 条目行（时间行的下一行） */
 .reg-item-sub {
     display: flex;
@@ -1584,14 +1604,8 @@ a.reg-item-marker:hover {
     }
 
     /*
-     * v1.4.1.11（需求）：移动端「位置」换到时间的下一行。
-     * 位置名一般较长，和数值 / 结果挤在首行会把这一行撑乱；
-     * order: 9 让它排到最后、flex-basis: 100% 强制独占一行，
-     * 第一行仍保持「时间 …… 数值 结果」。
+     * v1.4.1.13（需求）：位置已经拆成独立的一行（.reg-item-placeline），
+     * 全终端一致，这里不再需要 order / flex-basis 的移动端补丁。
      */
-    .reg-item-place {
-        order: 9;
-        flex-basis: 100%;
-    }
 }
 </style>
