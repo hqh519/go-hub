@@ -13,7 +13,7 @@ const tags_1 = require("../common/tags");
 const locations_1 = require("../common/locations");
 const markers_1 = require("../common/markers");
 const notes_util_1 = require("../notes/notes.util");
-exports.REG_VALUE_TYPES = ['stock', 'flow', 'count', 'duration', 'ratio', 'price'];
+exports.REG_VALUE_TYPES = ['stock', 'flow', 'count', 'duration', 'ratio'];
 exports.REG_CURRENCIES = ['', 'CNY', 'USD'];
 exports.REG_AXIS_X = ['occurredAt', 'startAt', 'dueAt', 'createdAt'];
 exports.REG_AXIS_Y = ['value', 'quantity', 'duration'];
@@ -725,7 +725,7 @@ let RegService = class RegService {
         });
         await (0, locations_1.attachLocationNames)(rows);
         const typeLabels = {
-            stock: '存量', flow: '流水', count: '计数', duration: '时长', ratio: '比例', price: '单价',
+            stock: '存量', flow: '流水', count: '计数', duration: '时长', ratio: '比例',
         };
         const dirLabels = { 0: '无', 1: '收入', [-1]: '支出' };
         const c = (v) => `"${String(v === null || v === undefined ? '' : v).replace(/"/g, '""')}"`;

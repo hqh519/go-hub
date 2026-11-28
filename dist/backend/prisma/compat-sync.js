@@ -555,6 +555,33 @@ async function main() {
       log('reg_trackers：表不存在（首次安装，跳过时长单位）');
     }
 
+    // ------------------------------------------------------------
+    // 规则 6（v1.4.1.15）：「单价」类型彻底下线 → 历史条目归一到「存量」
+    //   v1.4.1.14 只是前端下拉不再给出 price，后端枚举留着兜旧请求；
+    //   v1.4.1.15 把枚举与标签映射一并删掉，写入 price 会被校验拒绝。
+    //   但老库里如果是 v1.4.1.14 之前建的「单价」条目，valueType 仍是 price，
+    //   不归一的话列表 / 导出会显示成原始的 "price" 字样，编辑保存也会被拒。
+    //   口径：price 与 stock 同为「余额 / 结余」语义（存量就是要替代它），
+    //   所以直接改写为 stock —— 只改类型，单位、分母、数值一个都不动。
+    //   幂等：改完就没有 price 行了，重复执行是空操作。
+    // ------------------------------------------------------------
+    if ((await tableExists('reg_trackers')) && (await columnExists('reg_trackers', 'valueType'))) {
+      const priceRows = await q(
+        `SELECT count(*)::int AS c FROM reg_trackers WHERE "valueType" = 'price'`,
+      );
+      const n = String((priceRows[0] && priceRows[0].c) || 0);
+      if (n === '0') {
+        log('reg_trackers.valueType：无 price 条目（无需归一）');
+      } else if (CHECK_ONLY) {
+        log(`reg_trackers.valueType：发现 ${n} 条 price 条目（--check 模式，不改数据）`);
+      } else {
+        const changed = await prisma.$executeRawUnsafe(
+          `UPDATE reg_trackers SET "valueType" = 'stock' WHERE "valueType" = 'price'`,
+        );
+        log(`reg_trackers.valueType：发现 ${n} 条 price 条目，已改写为 stock ${changed} 条`);
+      }
+    }
+
     log(CHECK_ONLY ? '检查完成（未修改任何数据）' : '兼容处理完成');
   } catch (e) {
     log(`兼容处理异常（已忽略，继续执行 db push）：${e && e.message ? String(e.message).split('\n')[0] : e}`);

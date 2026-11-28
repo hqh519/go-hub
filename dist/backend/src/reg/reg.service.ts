@@ -34,8 +34,14 @@ import { fileUrlOf, mediaKindOfMime } from '../notes/notes.util';
  *   条目管理里不再改性质，改在登记表单里逐条选。
  */
 
-/** 六种基础形态 */
-export const REG_VALUE_TYPES = ['stock', 'flow', 'count', 'duration', 'ratio', 'price'];
+/**
+ * 五种基础形态
+ * v1.4.1.15（需求）：「单价」彻底下线 —— v1.4.1.14 只是前端下拉不再给出该选项，
+ *   后端枚举还留着它兜旧请求；本版把枚举与标签映射一并删掉，写入一律拒绝 price。
+ *   存量（余额 / 结余）本来就是同一职责，历史数据由 prisma/compat-sync.js
+ *   在 db push 之前统一改写成 stock，升级后库里不会再出现 price。
+ */
+export const REG_VALUE_TYPES = ['stock', 'flow', 'count', 'duration', 'ratio'];
 /** v1.3.5.8：币种多一个「无」（空串），并作为默认 */
 export const REG_CURRENCIES = ['', 'CNY', 'USD'];
 /** 横轴可选的四个时间字段 */
@@ -1069,8 +1075,9 @@ export class RegService {
     });
     /* v1.4.1.4：位置名称从 locations 字典回填（列与顺序不变，表头「地点」随表单统一改称「位置」） */
     await attachLocationNames(rows as any[]);
+    /* v1.4.1.15：price 已彻底下线（存量替代），导出时不再给该类型留标签 */
     const typeLabels: Record<string, string> = {
-      stock: '存量', flow: '流水', count: '计数', duration: '时长', ratio: '比例', price: '单价',
+      stock: '存量', flow: '流水', count: '计数', duration: '时长', ratio: '比例',
     };
     const dirLabels: Record<number, string> = { 0: '无', 1: '收入', [-1]: '支出' };
     const c = (v: unknown) => `"${String(v === null || v === undefined ? '' : v).replace(/"/g, '""')}"`;

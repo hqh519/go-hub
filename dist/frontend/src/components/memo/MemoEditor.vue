@@ -231,6 +231,22 @@
                         v1.3.5（需求）：按钮跟随顶部栏显隐切换 ——
                         顶栏显示时朝下（点击滚到底部），顶栏隐藏时朝上（点击回到顶部）。
                     -->
+                    <!--
+                        v1.4.1.15（需求）：保存按钮从页面顶栏挪到标题行，
+                        排在「返回顶部 / 底部」按钮的前面 —— 顶栏右侧留给
+                        「目录树 / 重新加载」，保存这种高频动作贴着手写的位置更顺。
+                        真正的落盘仍然是页面那套自动保存，这里只是手动触发一次。
+                    -->
+                    <button
+                        v-if="titleSave"
+                        type="button"
+                        class="me-title-save"
+                        :title="$t('memo.save')"
+                        @mousedown.prevent
+                        @click="$emit('save')"
+                    >
+                        <font-awesome-icon icon="save" />
+                    </button>
                     <button
                         type="button"
                         class="me-title-top"
@@ -938,7 +954,7 @@
             <!--
                 左侧行级栏的块操作菜单
                 v1.3.4.2（需求）：复制/剪切/删除改成「复制块/剪切块/删除块」，
-                「删除块」后加「清除格式」，末尾加「在下方插入换行」。
+                「删除块」后加「清除格式」，末尾加「下方插入换行符」（v1.4.1.15 改名并改为插入 br）。
             -->
             <div
                 v-if="gutterMenu.open"
@@ -4373,8 +4389,14 @@ export default {
          * 两处都显示标题会让用户不知道改哪个才是真的。
          */
         hideHead: { type: Boolean, default: false },
+        /**
+         * v1.4.1.15（需求）：标题行是否显示「保存」按钮。
+         * 记事编辑页用它替代顶栏原来那个保存按钮；文章 / 待办编辑页自己顶栏
+         * 已经有「保存」了（ArticleEditPanel 的 .aep-btn），这里默认关闭，避免出现两个。
+         */
+        titleSave: { type: Boolean, default: false },
     },
-    emits: ['saved', 'dirty', 'request-settings', 'open-note', 'publish-moment', 'reload', 'tree-refresh', 'editor-config-changed'],
+    emits: ['saved', 'save', 'dirty', 'request-settings', 'open-note', 'publish-moment', 'reload', 'tree-refresh', 'editor-config-changed'],
     data() {
         return {
             editor: null,
@@ -6252,6 +6274,14 @@ export default {
             this.historyPreview = null;
             this.historySelectedId = '';
             await this.loadHistory();
+            /*
+             * v1.4.1.15（需求）：打开面板就默认加载「最后保存的那一条」。
+             * 列表由后端按 createdAt desc 返回，所以第一条就是最近一次保存的快照；
+             * 以前打开是空面板，要点一下右侧列表才出内容，等于多一步无意义操作。
+             * 没有历史（刚建的空笔记）时保持空态，不弹错误提示。
+             */
+            const latest = (this.historyItems || [])[0];
+            if (latest) await this.viewHistory(latest);
         },
         async loadHistory() {
             const id = this.note?.id;
@@ -7596,13 +7626,25 @@ export default {
                     ed.chain().focus().setTextSelection({ from, to }).unsetAllMarks().run();
                 }
             } else if (action === 'insertBreak') {
-                /* v1.3.4.2（需求）：在块下方插入一个换行，并把光标落到新行上 */
-                const at = pos + node.nodeSize;
-                ed.chain()
-                    .focus()
-                    .insertContentAt(at, { type: 'paragraph' })
-                    .setTextSelection(at + 1)
-                    .run();
+                /*
+                 * v1.4.1.15（需求）：菜单名改成「下方插入换行符」，行为也改成
+                 * 「在行尾插入一个真正的 <br>」，光标停在它后面继续写 ——
+                 * 以前这里插入的是一个**新段落**（新块），和「换行」的语义对不上：
+                 * 用户要的是同一段里换一行，不是多出一个空块。
+                 *
+                 * 原子块（图片 / 分割线等）里不能放 <br>，退回原来的「下方插空段落」。
+                 */
+                if (node.isAtom) {
+                    const at = pos + node.nodeSize;
+                    ed.chain()
+                        .focus()
+                        .insertContentAt(at, { type: 'paragraph' })
+                        .setTextSelection(at + 1)
+                        .run();
+                } else {
+                    const end = pos + node.nodeSize - 1;
+                    ed.chain().focus().setTextSelection(end).setHardBreak().run();
+                }
             } else if (action === 'duplicate') {
                 ed.chain().focus().insertContentAt(pos + node.nodeSize, node.toJSON()).run();
             } else if (action === 'insertAfter') {
@@ -12794,6 +12836,28 @@ export default {
     cursor: pointer;
     transition: background 0.12s ease, color 0.12s ease;
 }
+/* v1.4.1.15（需求）：保存按钮与「返回顶部 / 底部」同一套尺寸，紧挨在它左边 */
+.me-title-save {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    margin-left: 8px;
+    padding: 0;
+    border: none;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--el-text-color-secondary);
+    font-size: 12px;
+    cursor: pointer;
+    transition: background 0.12s ease, color 0.12s ease;
+}
+.me-title-save:hover {
+    background: var(--el-fill-color-light);
+    color: var(--el-color-primary);
+}
 .me-title-top:hover {
     background: var(--el-fill-color-light);
     color: var(--el-color-primary);
@@ -13478,14 +13542,19 @@ export default {
     padding: 0;
     border: none;
     border-radius: 4px;
-    background: var(--el-bg-color);
+    /*
+     * v1.4.1.15（需求）：展开状态不显示底色 —— 以前这里常驻 el-bg-color，
+     * 展开时也和正文一样是一块实心方块，看着像「已经收起了」。
+     * 现在展开态透明，只有收起态（.is-folded）才给主色浅底，两种状态一眼可分。
+     */
+    background: transparent;
     color: var(--el-text-color-secondary);
     font-size: 9px;
     line-height: 1;
     cursor: pointer;
     /* v1.3.4：默认半透明常显 —— 「有下级」一眼可见；悬停提亮 */
     opacity: 0.55;
-    transition: opacity 0.12s ease, color 0.12s ease;
+    transition: opacity 0.12s ease, color 0.12s ease, background-color 0.12s ease;
 }
 .me-listfold-row:hover .me-listfold-btn {
     opacity: 1;

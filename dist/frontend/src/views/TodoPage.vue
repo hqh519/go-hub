@@ -28,6 +28,19 @@
                 <button v-if="isMobile && selectedId" type="button" class="tp-icon-btn" :title="$t('common.back')" @click="backToList">
                     <font-awesome-icon icon="chevron-left" />
                 </button>
+                <!--
+                    v1.4.1.15（需求）：删除（进回收站）从「编辑待办」栏挪到顶栏，
+                    排在「刷新」左侧；没选中待办时不可点。
+                -->
+                <button
+                    v-if="selectedId"
+                    type="button"
+                    class="tp-icon-btn is-danger"
+                    :title="$t('article.delete')"
+                    @click="deleteCurrent"
+                >
+                    <font-awesome-icon icon="trash" />
+                </button>
                 <button type="button" class="tp-icon-btn" :title="$t('article.refresh')" @click="reloadAll">
                     <font-awesome-icon icon="sync" />
                 </button>
@@ -178,7 +191,10 @@ export default {
     methods: {
         syncViewport() {
             this.isMobile = window.innerWidth <= 900;
-            if (!this.isMobile) this.barsHidden = false;
+            /*
+             * v1.4.1.15（需求）：滚动收起顶栏对全部终端生效，
+             * 切到桌面端不再强制把顶栏放出来（原来这里会把它重置为显示）。
+             */
         },
         /** v1.4.1：量顶栏真实高度写进 --tp-tb-h */
         measureTopbarHeight() {
@@ -234,6 +250,15 @@ export default {
         reloadAll() {
             this.$refs.tree?.reload?.();
             this.$refs.list?.reload?.();
+        },
+        /**
+         * v1.4.1.15（需求）：顶栏的删除按钮（原「编辑待办」栏右侧那个）。
+         * 真正的删除逻辑（确认弹窗 / 调接口 / 提示）仍在 ArticleEditPanel.remove()，
+         * 这里只负责转发 —— 避免同一套逻辑写两遍，删完的关闭与刷新也由它一并处理。
+         */
+        deleteCurrent() {
+            if (!this.selectedId) return;
+            this.$refs.panel?.remove?.();
         },
         async createTodo() {
             const folderId = this.activeFolder.startsWith('__') ? '' : this.activeFolder;

@@ -26,6 +26,20 @@
                 <button type="button" class="aft-head-btn" :title="$t('article.newFolder')" @click="createRoot">
                     <font-awesome-icon icon="folder-plus" />
                 </button>
+                <!--
+                    v1.4.1.15（需求）：待办的「回收站」从底部挪到「新建分类」后面，改成图标按钮。
+                    文章那边保持原样（底部一条带文字的回收站），不受影响。
+                -->
+                <button
+                    v-if="type === 'todo'"
+                    type="button"
+                    class="aft-head-btn"
+                    :class="{ 'is-danger': active === '__trash' }"
+                    :title="$t('memo.trash')"
+                    @click="$emit('select', '__trash')"
+                >
+                    <font-awesome-icon icon="trash" />
+                </button>
             </div>
         </div>
 
@@ -116,7 +130,8 @@
             </el-tree>
         </div>
 
-        <div class="aft-foot">
+        <!-- v1.4.1.15：待办的回收站已上移到标题行，这里只给文章保留 -->
+        <div v-if="type !== 'todo'" class="aft-foot">
             <button
                 type="button"
                 class="aft-trash"
@@ -473,6 +488,38 @@ export default {
 }
 .aft-tree :deep(.el-tree-node.is-current > .el-tree-node__content) {
     background: var(--el-color-primary-light-9);
+}
+/* ============================================================
+   v1.4.1.15（需求）：分类栏补上下层级关系线（参考 v1.3.8 笔记页左栏目录）。
+   ------------------------------------------------------------------
+   这套树原先写的是 :indent="0"，实测每一层都落在同一个 left（都在 6px），
+   父子关系只能靠行首那个三角看出来 —— 层级一深就分不清谁是谁的子级。
+   这里按记事页那套做法补两件事：
+     · 子级容器右移 12px：正好让竖线落在父节点三角按钮的中心
+       （树左右内边距 6px + 三角宽 24px / 2 = 18px）；
+     · 每层再给 content 留 6px 内边距，这样每深一级整体右移 18px。
+   竖虚线挂到每个直接子节点上（节点高度含其整棵子树），最后一个子节点
+   只画到本行文字底部，不会多出一截悬空的线。
+   ============================================================ */
+.aft-tree :deep(.el-tree-node__children) {
+    position: relative;
+    margin-left: 12px;
+}
+.aft-tree :deep(.el-tree-node__children > .el-tree-node)::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 0;
+    height: 100%;
+    border-left: 1px dashed var(--el-border-color);
+    pointer-events: none;
+}
+/* 最后一个子节点：线只画到本行（行高 30px，减 7px 让线尾收在文字基线附近） */
+.aft-tree :deep(.el-tree-node__children > .el-tree-node:last-child)::before {
+    height: calc(30px - 7px);
+}
+.aft-tree :deep(.el-tree-node__children > .el-tree-node > .el-tree-node__content) {
+    padding-left: 6px;
 }
 .aft-node {
     display: flex;

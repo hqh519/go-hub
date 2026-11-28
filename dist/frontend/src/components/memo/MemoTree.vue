@@ -121,6 +121,7 @@
                             :trigger="isDesktop ? 'hover' : 'click'"
                             class="mt-node-more"
                             :class="{ 'is-leaf': !hasChildren(data) }"
+                            popper-class="mt-more-popper"
                             @command="(cmd) => onCommand(cmd, data)"
                             @click.stop
                         >
@@ -1351,15 +1352,21 @@ export default {
 }
 
 /* ============ v1.4.1.7：节点右键 / 长按菜单 ============ */
+/*
+ * v1.4.1.15（需求）：菜单层级必须在「节点树列表」之上。
+ * 这两个数值原来分别是 2600 / 2601 —— v1.4.1.14 为了让移动端抽屉压住编辑器工具条，
+ * 把抽屉提到了 6000，于是长按菜单反过来被抽屉盖住：菜单其实弹出来了，
+ * 只是画在抽屉底下看不见，表现成「第二次长按不弹」。现在整体抬到 6100+。
+ */
 .mt-ctx-mask {
     position: fixed;
     inset: 0;
-    z-index: 2600;
+    z-index: 6100;
     background: transparent;
 }
 .mt-ctx {
     position: fixed;
-    z-index: 2601;
+    z-index: 6101;
     min-width: 168px;
     padding: 4px;
     border: 1px solid var(--el-border-color-light);
@@ -1411,5 +1418,19 @@ export default {
 .mt-ctx-item > svg {
     width: 12px;
     font-size: 12px;
+}
+</style>
+
+<!--
+    v1.4.1.15（需求）：节点「更多菜单」的层级也要在节点树列表之上。
+
+    这里必须用**非 scoped** 样式：el-dropdown 的下拉是 teleport 到 body 的，
+    scoped 生成的属性选择器落不到它身上。Element Plus 给弹层算的 z-index
+    从 2000 起、每次打开自增，而移动端节点树抽屉是 6000 —— 弹层就被压在下面了。
+    样式表里的 !important 能盖过 EP 写在元素上的行内 z-index。
+-->
+<style>
+.mt-more-popper.el-popper {
+    z-index: 6110 !important;
 }
 </style>

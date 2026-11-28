@@ -23,7 +23,8 @@
                     <font-awesome-icon icon="times" />
                 </button>
             </div>
-            <el-select v-model="status" class="alp-select" size="small" @change="reload">
+            <!-- v1.4.1.15（需求）：待办没有草稿/发布之分，一律视为已发布，状态筛选一并去掉 -->
+            <el-select v-if="type !== 'todo'" v-model="status" class="alp-select" size="small" @change="reload">
                 <el-option :label="$t('article.statusAll')" value="" />
                 <el-option :label="$t('article.statusDraft')" value="draft" />
                 <el-option :label="$t('article.statusPublished')" value="published" />
@@ -79,7 +80,11 @@
                         <font-awesome-icon v-if="item.done" icon="check" />
                     </span>
 
-                    <div class="alp-cover" :class="{ 'is-empty': !item.coverName }">
+                    <!--
+                        v1.4.1.15（需求）：待办移除「封面图片」功能，列表里也不再留封面位；
+                        文章那边封面照旧。
+                    -->
+                    <div v-if="type !== 'todo'" class="alp-cover" :class="{ 'is-empty': !item.coverName }">
                         <img v-if="item.coverName" :src="coverUrl(item)" :alt="item.title || ''" loading="lazy" />
                         <font-awesome-icon v-else :icon="type === 'todo' ? 'list-check' : 'file-lines'" />
                     </div>
@@ -185,7 +190,12 @@
                                 </button>
                                 <template #dropdown>
                                     <el-dropdown-menu>
-                                        <el-dropdown-item command="togglePublish">
+                                        <!--
+                                            v1.4.1.15（需求）：待办没有草稿 / 发布两态，列表行的「⋯」
+                                            里也不该再给出这一项 —— 编辑页的发布按钮已经移除了，
+                                            这里留着就成了「只能从列表偷偷改状态」的后门。
+                                        -->
+                                        <el-dropdown-item v-if="type !== 'todo'" command="togglePublish">
                                             {{ item.status === 'published' ? $t('article.unpublish') : $t('article.publish') }}
                                         </el-dropdown-item>
                                         <el-dropdown-item command="delete" divided>{{ $t('article.delete') }}</el-dropdown-item>

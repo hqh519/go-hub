@@ -50,20 +50,6 @@
                     <span class="memo-publish-text">{{ $t('memo.createNote') }}</span>
                 </button>
                 <!--
-                    v1.3.4（需求）：保存按钮从工具栏最后一行移到顶部栏。
-                    桌面端排在「编辑器设置」左侧，移动端排在「返回笔记列表」左侧 ——
-                    都靠「放在这一组的最前面」实现，不用为两个终端写两套顺序。
-                -->
-                <button
-                    v-if="currentNote"
-                    type="button"
-                    class="memo-icon-btn memo-save-btn"
-                    :title="$t('memo.save')"
-                    @click="saveCurrent"
-                >
-                    <font-awesome-icon icon="save" />
-                </button>
-                <!--
                     v1.3.1.1：移动端编辑态原来靠顶栏下面那一条「返回 + 标题」回去，
                     那条已被需求移除，所以把「返回列表」收进顶栏右侧 —— 不然手机上
                     进到编辑器就再也回不到列表了。
@@ -108,10 +94,11 @@
                 <button type="button" class="memo-icon-btn" :title="$t('memo.reload')" @click="reloadCurrent">
                     <font-awesome-icon icon="sync" />
                 </button>
-                <button type="button" class="memo-icon-btn" :title="$t('memo.editorSettings')" @click="openSettings">
-                    <!-- v1.3.3.2（需求）：两个齿轮（cogs）太容易和「系统设置」混，换成滑杆 -->
-                    <font-awesome-icon icon="sliders-h" />
-                </button>
+                <!--
+                    v1.4.1.15（需求）：顶栏末尾的「编辑器设置」按钮已移除 ——
+                    编辑器工具栏最后一行末尾本来就有一个同样的入口（.me-btn-settings），
+                    两个按钮点开的是同一个弹窗，留一个就够，顶栏也少一处干扰。
+                -->
             </div>
         </div>
 
@@ -214,7 +201,9 @@
                         :editor-config="editorSettings"
                         :node-settings="nodeSettings"
                         :topbar-hidden="topbarHidden"
+                        title-save
                         @saved="onSaved"
+                        @save="saveCurrent"
                         @publish-moment="onPublishMoment"
                         @reload="reloadNote"
                         @tree-refresh="refreshTree"

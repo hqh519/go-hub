@@ -70,7 +70,7 @@
                 <div class="reg-item-main">
                     <div class="reg-item-head">
                         <span class="reg-item-time">{{ fmtTime(item.occurredAt) }}</span>
-                        <!-- v1.4.1.12（需求）：时间项后面加载登记类型（流水 / 存量 / 计数 / 时长 / 比值 / 单价） -->
+                        <!-- v1.4.1.12（需求）：时间项后面加载登记类型（流水 / 存量 / 计数 / 时长 / 比值）；v1.4.1.15：单价已下线 -->
                         <span class="reg-item-type">{{ typeShort(item) }}</span>
                         <!--
                             v1.4.1.13（需求）：位置从首行拆出来，单独占「时间」的下一行
@@ -873,7 +873,7 @@ export default {
             if (this.isDurationItem(item)) return true;
             return !!item.hasDue;
         },
-        /** v1.4.1.12：登记类型短名（流水 / 存量 / 计数 / 时长 / 比值 / 单价） */
+        /** v1.4.1.12：登记类型短名（流水 / 存量 / 计数 / 时长 / 比值）；v1.4.1.15：单价已下线 */
         typeShort(item) {
             const v = String((item && item.tracker && item.tracker.valueType) || '');
             const map = {
@@ -882,7 +882,6 @@ export default {
                 count: 'reg.typeShortCount',
                 duration: 'reg.typeShortDuration',
                 ratio: 'reg.typeShortRatio',
-                price: 'reg.typeShortPrice',
             };
             return this.$t(map[v] || 'reg.typeShortFlow');
         },

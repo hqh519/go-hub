@@ -13,7 +13,14 @@
         两处共用这一个组件，避免两个页面各写一遍模块区。
     -->
     <div class="aep-root" :class="{ 'is-embedded': embedded, 'is-bar-hidden': barsHidden }">
-        <header class="aep-bar">
+        <!--
+            v1.4.1.15（需求）：
+              · 待办不再有「编辑待办」这条栏 —— 保存挪到编辑器标题行（紧跟「返回顶部/底部」），
+                删除（回收站）挪到页面顶栏「刷新」左侧。
+              · 顺带把待办里的「取消发布 / 发布」一起去掉：待办没有草稿态。
+            文章仍保留这条栏（它还是要管草稿/发布的）。
+        -->
+        <header v-if="type !== 'todo'" class="aep-bar">
             <button v-if="!embedded" type="button" class="aep-back" @click="$emit('close')">
                 <font-awesome-icon icon="chevron-left" />
                 <span>{{ $t('article.backToList') }}</span>
@@ -120,7 +127,8 @@
                         </label>
                     </div>
                     <div v-if="fieldsOpen || !isMobile" class="aep-grid aep-grid-3">
-                        <div class="aep-field">
+                        <!-- v1.4.1.15（需求）：待办移除封面图片功能 -->
+                        <div v-if="type !== 'todo'" class="aep-field">
                             <span class="aep-label">{{ $t('article.cover') }}</span>
                             <div class="aep-cover">
                                 <button type="button" class="aep-cover-box" @click="pickerVisible = true">
@@ -197,8 +205,10 @@
                         :toolbar-config="toolbarConfig"
                         :editor-config="editorConfig"
                         :hide-head="type !== 'todo'"
+                        :title-save="type === 'todo'"
                         :api="editorApi"
                         @saved="onEditorSaved"
+                        @save="saveAll"
                         @dirty="onEditorDirty"
                     />
                 </div>
@@ -672,7 +682,12 @@ export default {
          * 反向位移、切换后一瞬的 clamp 位移都当噪声丢掉，避免顶栏来回闪。
          */
         onPanelScroll(e) {
-            if (!this.isMobile) return;
+            /*
+             * v1.4.1.15（需求）：上滚收起顶部栏不再只限移动端 ——
+             * 需求没指定终端就表示所有终端都要，桌面端滚动编辑区同样收起 / 回滚展开。
+             * （判据本身与记事页那套一致：忽略横向容器、可滚范围过小的容器、
+             *   反向位移与切换后一瞬的 clamp 位移。）
+             */
             const el = e.target;
             if (!el || typeof el.scrollTop !== 'number') return;
             const scrollX = el.scrollWidth - el.clientWidth;
@@ -698,7 +713,7 @@ export default {
             if (top < TURN_AT) this.setBarsHidden(false);
         },
         setBarsHidden(v) {
-            const next = this.isMobile ? !!v : false;
+            const next = !!v;
             if (this.barsHidden === next) {
                 this.$emit('bars-hidden', next);
                 return;

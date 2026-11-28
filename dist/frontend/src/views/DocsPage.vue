@@ -1118,6 +1118,27 @@ const ZH = {
       ]
     },
     {
+      id: 'whatsnew-14115',
+      title: '九十五、v1.4.1.15 更新要点',
+      intro: '这一版把「单价」类型彻底下线：登记表单、管理页的类型下拉、后端枚举与导出标签一并移除，历史库里若有 price 条目会在启动时归一到「存量」。编辑器继续收口 —— 历史记录点开就默认载入最后一次保存的内容，「保存」挪到标题行、压在「返回顶部 / 底部」前面，记事页顶栏那枚与工具栏重复的「编辑器设置」去掉了，「粘贴并保留源格式」简化为「粘贴源格式」，块菜单的「在下方插入换行」改名为「下方插入换行符」并真正插入一个 <br>。待办管理页按「待办没有草稿概念」重排：发布开关、封面图、独立的「编辑待办」栏全部移除，回收站按钮并到顶栏刷新左侧，分类栏补上层级关系线，页面滚动时顶部栏与附属信息栏一起收起。手机端节点树的长按菜单与「更多菜单」层级抬到抽屉之上，关掉后再长按也能正常弹出。',
+      items: [
+        { t: '「单价」彻底下线', d: '「单价」在数值类型里已被「存量」覆盖，上一版先从界面拿掉，这一版把后端也一起收了：类型枚举里不再有 price，类型短名、类型提示、导出用的类型标签表都删掉了对应条目。历史数据如果还有 price 条目，启动时会自动改成「存量」——这一步在 prisma 建表之后、服务开始接请求之前跑，幂等，重复执行不会重复改。' },
+        { t: '历史记录点开就有内容', d: '以前点「历史记录」只弹一个空列表，还要自己再点一条才看得到内容。现在弹窗一打开就默认选中最新（最后保存）的那一条，右侧直接渲染当时的正文与时间，想恢复点一下「恢复此版本」即可。记事与待办两个编辑页走同一段逻辑，行为一致。' },
+        { t: '保存按钮搬进标题行', d: '编辑器的「保存」从顶栏挪到标题行右侧，紧挨在「返回顶部 / 底部」按钮的前面 —— 手在标题上改完标题，顺手就能保存，不用再往上找。记事页用编辑器自带的那一枚；待办页没有顶栏，标题行同样给出保存，保存动作仍然走整批页签那套队列。' },
+        { t: '记事顶栏去掉重复的设置入口', d: '记事编辑页顶栏右侧原来还有一枚「编辑器设置」，和工具栏末尾那枚是同一个弹窗。这一版把顶栏那枚去掉，只留工具栏末尾的入口，顶栏因此只剩「重新加载」。' },
+        { t: '粘贴项改名「粘贴源格式」', d: '块操作菜单里的「粘贴并保留源格式」改叫「粘贴源格式」，四个字读完就知道是把源样式一起带过来，菜单也不再因为名字太长而挤成两行。行为没有变化。' },
+        { t: '「下方插入换行符」真的插入换行', d: '以前这一项叫「在下方插入换行」，实际插的是一个新段落 —— 视觉上多出一个空块，和「换行」对不上。现在改名「下方插入换行符」，执行时在该块末尾插入一个 <br>，光标停在它后面，同一段里换行接着写。图片、分割线这类不能放 <br> 的原子块，仍退回插入一个空段落。' },
+        { t: '列表折叠按钮：展开态不再有底色', d: '任务列表 / 有序 / 无序列表的行级栏折叠按钮，展开时原来也带一块实心底色，看着像已经收起了。现在展开态是透明的，只有收起态才给主色浅底，两种状态一眼就能分开；悬停仍有浅色反馈。' },
+        { t: '手机端长按菜单不再被抽屉盖住', d: '上一版把节点树抽屉抬到了很高的层级，长按菜单和「更多菜单」反而被压在抽屉下面 —— 菜单其实弹出来了，只是画在底下看不见，表现成「第一次能弹、关掉后再长按就不弹了」。这一版把长按菜单及其遮罩、以及「更多菜单」的弹层都抬到抽屉之上，关掉后再次长按照常弹出。' },
+        { t: '待办不再有草稿与封面', d: '待办没有「先存草稿再发布」的流程，发布开关只会让人误操作：编辑页的「发布 / 取消发布」按钮、列表搜索框右侧的状态选择框一并移除，新建的待办统一是已发布状态；封面图片功能也整套移除，列表不再预留封面位，卡片高度因此更紧凑。' },
+        { t: '「编辑待办」栏撤掉，回收站进顶栏', d: '原来正文上方有一条「编辑待办」栏，里面放着删除与发布按钮；现在整条栏移除，回收站按钮移到顶栏「刷新」的左侧，只在选中某条待办时可点。另外待办分类栏的「回收站」也从底部搬到「新建分类」按钮后面，改成图标按钮，与顶部那排操作按钮同一套观感。' },
+        { t: '待办分类栏补上层级线', d: '待办分类栏参考笔记管理页左侧目录的做法，给子级补了竖向虚线：线挂在子级容器的左边，最后一项只画到自己那一行的高度，不会拖出一条多余的尾巴。缩进同时从「所有层级同一位置」改成按层级递进，父子关系一眼能看出来。' },
+        { t: '待办页滚动收起顶栏', d: '待办管理页往下滚动时，顶部栏与附属信息栏一起收起，给正文让出高度；往回滚立刻复原。桌面端与手机端同一套行为（以前只有手机端会收）。' },
+        { t: '启动脚本修好了', d: '根目录的「快速启动.bat」以前双击会报「不是内部或外部命令」—— 脚本存成了 Unix 换行，命令解释器把下一行的首字符吃掉了。现在所有 bat 统一成中文 Windows 下稳定的编码与换行，并显式切到 936 代码页；顺带修了 Docker 部署脚本里写死的版本号与镜像包路径（改成自动从产物、镜像包或本机镜像里解析版本），「打包生产包」也补了端口占用的提醒。' },
+        { t: '升级兼容', d: '启动时会做一次幂等的数据归一：reg_trackers 里 valueType 为 price 的记录改成 stock（没有这类记录时直接跳过）。除此之外没有新增表、没有新增列、没有迁移；旧版本的记事、待办、登记数据与既有链接都不受影响，覆盖代码或镜像即可。' }
+      ]
+    },
+    {
       id: 'whatsnew-14114',
       title: '九十四、v1.4.1.14 更新要点',
       intro: '这一版把「位置 / 标记 / 标签」三处候选统一成「按模块隔离、又能共用」：聚焦时只给本模块（登记分类）的词，一旦开始输入就跨类型搜全部，登记、瞬间、记事、待办四个编辑器走同一套接口。编辑区修了五处与光标、行级栏相关的毛病 —— 折叠后展开要滚动行级栏才出现，点折叠按钮或块操作按钮时光标不落在行末尾。代码块「复制」以前会顺手取消换行，现在完全不动换行状态，按钮还会变成「OK」三秒后复原。登记侧把时长结果做成可点的数值、点开看明细；标记挪到「发生对象」同一行的前面；数值与时长统一最多 2 位小数；「更多」按钮去掉外框；条件判断的三处占位清空；手机端收窄单位列、时间框去掉日历图标让「清空」能点到；并移除了已被「存量」替代的「单价」类型。',
@@ -2930,6 +2951,27 @@ const EN = {
         { t: 'Zero line and mobile tooltip', d: 'The value-0 grid line becomes a dashed line with theme-aware colour (light grey in dark mode so it does not disappear). Tapping outside the chart on a phone hides the tooltip.' },
         { t: 'No more manual cache clearing', d: 'The entry HTML is served with no-store while hashed assets stay immutable; a small version watcher compares the entry script and reloads once when a new build is detected. Upgrades are picked up on the next visit.' },
         { t: 'Upgrade compatibility', d: 'The register table gains a deleted_at column (NULL for all existing rows, meaning not deleted). The unit table was confirmed unused before being dropped. Nothing else changes, so existing data upgrades in place.' }
+      ]
+    },
+    {
+      id: 'en-whatsnew-14115',
+      title: '95. What is new in v1.4.1.15',
+      intro: 'This release removes the Price type for good: the register form, the manage page type list, the backend enum and the export labels all drop it, and any historical price row is normalised to Stock at startup. The editor keeps tightening up - opening History now loads the last saved snapshot straight away, Save moved into the title row in front of the scroll-to-top / bottom buttons, the duplicated Editor settings button is gone from the notes top bar, Paste with source formatting became Paste source formatting, and Insert line break below now really inserts a <br>. The todo page is reworked around the fact that todos have no draft state: the publish switch, cover image and the separate Edit todo bar are gone, the recycle bin moved next to Refresh in the top bar, the category tree gained hierarchy lines, and the top bar plus meta bar collapse while you scroll. On phones the long-press menu and the More menu now sit above the tree drawer, and long-press keeps working after a menu is closed.',
+      items: [
+        { t: 'Price type removed end to end', d: 'Price was already covered by Stock, which is a balance figure. The previous release hid it in the UI; this one removes the backend half as well: the type enum no longer contains price, and the short label, hint and export label maps lost their entries. Historical rows still marked price are rewritten to stock during startup - that step runs after the schema is in place and before the server accepts requests, and it is idempotent.' },
+        { t: 'History opens with content already loaded', d: 'Opening History used to show an empty list until you clicked a row. It now preselects the newest (last saved) snapshot and renders that version on the right, so restoring is a single click. The memo and todo editors share the same code path, so both behave the same.' },
+        { t: 'Save moved into the title row', d: 'Save left the top bar and now sits at the right end of the title row, right before the scroll-to-top / bottom buttons - edit the title and save without moving the hand. The memo page uses the editor built-in button; the todo page has no top bar, so the title row provides one and still saves through the same tab queue.' },
+        { t: 'Duplicate settings entry removed from the notes top bar', d: 'The top bar had an Editor settings button that opened the same dialog as the one at the end of the toolbar. The top bar copy is gone, leaving Reload as the only button there.' },
+        { t: 'Paste with source formatting renamed', d: 'The block menu entry is now Paste source formatting, which says exactly what it does and no longer wraps onto two lines. Behaviour is unchanged.' },
+        { t: 'Insert line break below inserts a real break', d: 'The entry used to insert a whole new paragraph, which reads as an extra empty block rather than a line break. It is now Insert line break below and inserts a <br> at the end of the block with the caret right after it, so you continue on a new line inside the same paragraph. Atomic blocks such as images and dividers still fall back to inserting an empty paragraph, since a <br> cannot live there.' },
+        { t: 'List fold button: no background when expanded', d: 'The gutter fold button of task, ordered and bullet lists used to keep a solid background even when expanded, which made it look collapsed. Expanded is now transparent and only the collapsed state keeps the tinted background, with the hover highlight unchanged.' },
+        { t: 'Mobile long-press menu no longer hidden by the drawer', d: 'The previous release raised the mobile node-tree drawer above the editor overlays, which pushed the long-press menu and the More menu underneath it - they did open, but were painted below the drawer, so it looked like long-press stopped working after the first time. Both menus and the long-press mask now sit above the drawer, and long-press keeps working after closing.' },
+        { t: 'Todos lose drafts and covers', d: 'Todos have no draft-then-publish flow, and the publish switch only invited mistakes: the publish / unpublish button and the status select next to the search box are gone, and every new todo is created as published. The cover image feature is removed as well and the list no longer reserves a cover slot, so cards are more compact.' },
+        { t: 'Edit todo bar removed, recycle bin moved to the top bar', d: 'The bar above the body that held delete and publish is gone; the recycle bin button now sits to the left of Refresh in the top bar and is enabled only when a todo is selected. In the category tree the recycle bin also moved from the footer to just after New category, restyled as an icon button that matches the other header actions.' },
+        { t: 'Hierarchy lines in the todo category tree', d: 'Following the notes sidebar, child categories now get a dashed vertical guide: the line hangs on the left of the child container and the last child only draws down to its own row, so there is no dangling tail. Indentation also steps per level instead of sharing one offset, making the parent-child relation obvious.' },
+        { t: 'Top bar collapses on scroll', d: 'Scrolling down the todo page collapses the top bar and the meta bar to give the body more height; scrolling back restores them. Desktop and phone now behave the same way; previously only the phone collapsed them.' },
+        { t: 'Launcher scripts fixed', d: 'Quick start.bat failed with a not-a-command error because it had been saved with Unix line endings, which made the command interpreter swallow the first character of the next line. All bat files now use the encoding and line endings that are stable on a Chinese Windows install, with an explicit 936 code page. The Docker deploy script no longer hard-codes the version or the image archive path - it resolves them from the build output, the newest archive or the local image - and the production packaging script now warns when the port is still in use.' },
+        { t: 'Upgrade notes', d: 'Startup performs one idempotent normalisation: reg_trackers rows with valueType price become stock (skipped when there are none). Nothing else changes - no new tables, no new columns, no migrations. Existing notes, todos, register data and links are unaffected; overwrite the code or the image.' }
       ]
     },
     {
