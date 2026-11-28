@@ -7,6 +7,7 @@ exports.findOrCreateTag = findOrCreateTag;
 exports.mergeDuplicateTags = mergeDuplicateTags;
 exports.splitMomentTags = splitMomentTags;
 exports.splitSharedNoteTags = splitSharedNoteTags;
+exports.pickTagNames = pickTagNames;
 const prisma_1 = require("./prisma");
 exports.TAG_TYPE_FILE = 'file';
 exports.TAG_TYPE_NOTE = 'note';
@@ -226,4 +227,33 @@ async function splitSharedNoteTags() {
     catch {
     }
     return fixed;
+}
+async function pickTagNames(instanceId, owner, keyword = '', type = '') {
+    const me = String(owner || '');
+    if (!me)
+        return [];
+    const kw = String(keyword || '').trim();
+    const rows = await prisma_1.prisma.tag.findMany({
+        where: {
+            instanceId: String(instanceId || ''),
+            scope: me,
+            ...(type ? { type: String(type) } : { type: { not: exports.TAG_TYPE_FILE } }),
+            ...(kw ? { name: { contains: kw, mode: 'insensitive' } } : {}),
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 120,
+        select: { name: true },
+    });
+    const seen = new Set();
+    const out = [];
+    for (const r of rows) {
+        const v = String(r.name || '').trim();
+        if (!v || seen.has(v.toLowerCase()))
+            continue;
+        seen.add(v.toLowerCase());
+        out.push(v);
+        if (out.length >= 20)
+            break;
+    }
+    return out;
 }

@@ -319,3 +319,45 @@ export async function splitSharedNoteTags(): Promise<number> {
   }
   return fixed;
 }
+
+/**
+ * v1.4.1.14（需求）：标签候选的「两段式」口径（与 pickLocationNames / pickMarkerNames 同构）。
+ *
+ *   · keyword 为空（光标刚进输入框）→ 只给 `type` 这一类的标签；
+ *   · keyword 非空（开始输入）→ 忽略 type，在整个实例里跨内容类型搜。
+ *
+ * 注意：跨类型搜索**排除 type='file'** —— 文件标签是「实例内共用」的另一套体系
+ * （scope 恒为空），混进内容的标签候选里只会造成干扰；需求里的「不限类型」
+ * 指的是瞬间 / 记事 / 待办 / 文章 / 登记这些内容类型。
+ */
+export async function pickTagNames(
+  instanceId: string,
+  owner: string,
+  keyword = '',
+  type = '',
+): Promise<string[]> {
+  const me = String(owner || '');
+  if (!me) return [];
+  const kw = String(keyword || '').trim();
+  const rows = await prisma.tag.findMany({
+    where: {
+      instanceId: String(instanceId || ''),
+      scope: me,
+      ...(type ? { type: String(type) } : { type: { not: TAG_TYPE_FILE } }),
+      ...(kw ? { name: { contains: kw, mode: 'insensitive' as const } } : {}),
+    },
+    orderBy: { createdAt: 'desc' },
+    take: 120,
+    select: { name: true },
+  });
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const r of rows) {
+    const v = String(r.name || '').trim();
+    if (!v || seen.has(v.toLowerCase())) continue;
+    seen.add(v.toLowerCase());
+    out.push(v);
+    if (out.length >= 20) break;
+  }
+  return out;
+}

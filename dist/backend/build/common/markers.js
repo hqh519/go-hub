@@ -5,6 +5,7 @@ exports.markerTypeOfKind = markerTypeOfKind;
 exports.markerScope = markerScope;
 exports.findOrCreateMarker = findOrCreateMarker;
 exports.markerCandidates = markerCandidates;
+exports.pickMarkerNames = pickMarkerNames;
 const prisma_1 = require("./prisma");
 exports.MARKER_TYPE_MOMENT = 'moment';
 exports.MARKER_TYPE_REGISTER = 'register';
@@ -53,4 +54,36 @@ async function markerCandidates(instanceId, viewer, type, keyword = '') {
         select: { id: true, name: true },
     });
     return rows.map((r) => ({ id: r.id, name: r.name, count: 0 }));
+}
+async function pickMarkerNames(instanceId, owner, keyword = '', type = '') {
+    const me = String(owner || '');
+    if (!me)
+        return [];
+    const kw = String(keyword || '').trim();
+    const rows = await prisma_1.prisma.marker.findMany({
+        where: {
+            instanceId: String(instanceId || ''),
+            scope: me,
+            ...(kw
+                ? { name: { contains: kw, mode: 'insensitive' } }
+                : type
+                    ? { type: String(type) }
+                    : {}),
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 80,
+        select: { name: true },
+    });
+    const seen = new Set();
+    const out = [];
+    for (const r of rows) {
+        const v = String(r.name || '').trim();
+        if (!v || seen.has(v.toLowerCase()))
+            continue;
+        seen.add(v.toLowerCase());
+        out.push(v);
+        if (out.length >= 20)
+            break;
+    }
+    return out;
 }

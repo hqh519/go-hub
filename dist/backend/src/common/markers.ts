@@ -75,3 +75,46 @@ export async function markerCandidates(
   });
   return rows.map((r) => ({ id: r.id, name: r.name, count: 0 }));
 }
+
+/**
+ * v1.4.1.14（需求）：标记候选的「两段式」口径。
+ *
+ *   · keyword 为空（光标刚进输入框）→ 只给 `type` 这一类的标记；
+ *   · keyword 非空（开始输入）→ **忽略 type**，在整个实例里跨内容类型搜，
+ *     这样在登记里输入「番茄」也能搜到记事 / 待办里用过的同名标记。
+ * 不传 type 时两段都是跨类型（兼容口径）。
+ */
+export async function pickMarkerNames(
+  instanceId: string,
+  owner: string,
+  keyword = '',
+  type = '',
+): Promise<string[]> {
+  const me = String(owner || '');
+  if (!me) return [];
+  const kw = String(keyword || '').trim();
+  const rows = await prisma.marker.findMany({
+    where: {
+      instanceId: String(instanceId || ''),
+      scope: me,
+      ...(kw
+        ? { name: { contains: kw, mode: 'insensitive' as const } }
+        : type
+          ? { type: String(type) }
+          : {}),
+    },
+    orderBy: { createdAt: 'desc' },
+    take: 80,
+    select: { name: true },
+  });
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const r of rows) {
+    const v = String(r.name || '').trim();
+    if (!v || seen.has(v.toLowerCase())) continue;
+    seen.add(v.toLowerCase());
+    out.push(v);
+    if (out.length >= 20) break;
+  }
+  return out;
+}

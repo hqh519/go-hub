@@ -1805,13 +1805,15 @@ export default {
  * v1.4.1.1（需求）：移动端「打开节点树」—— 从左侧边缘滑出，高 100%，
  * 点遮罩或选中节点即收起。
  * v1.4.1.7（需求）：宽度 94% → 92%。
+ * v1.4.1.14（需求）：层级抬到 6000 —— 编辑器的工具栏 / 光标工具条 / 选中工具条 /
+ * 列表条 / 标题条 / 右键菜单分别在 2500~3550，节点树抽屉必须在它们之上。
  */
 .memo-page.is-mobile .memo-col-tree.is-drawer {
     position: fixed;
     left: 0;
     top: 0;
     bottom: 0;
-    z-index: 2300;
+    z-index: 6000;
     width: 92%;
     max-width: 92%;
     height: 100%;
@@ -1830,7 +1832,8 @@ export default {
 .memo-tree-mask {
     position: fixed;
     inset: 0;
-    z-index: 2290;
+    /* v1.4.1.14：遮罩与抽屉一起抬到编辑器浮层之上（抽屉 6000 / 遮罩 5990） */
+    z-index: 5990;
     background: rgba(0, 0, 0, 0.42);
     animation: memo-tree-mask-in 0.22s ease-out;
 }

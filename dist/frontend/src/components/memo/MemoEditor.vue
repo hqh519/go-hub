@@ -913,7 +913,7 @@
 
             <!-- 右键 / 长按菜单（v1.3.1.2） -->
             <div
-                v-if="ctxMenu.open"
+                v-if="ctxMenu.open && ctxMenuItems.length"
                 class="me-ctx"
                 :style="{ left: `${ctxMenu.x}px`, top: `${ctxMenu.y}px` }"
                 @mousedown.stop
@@ -960,6 +960,23 @@
                 </button>
                 <button type="button" class="me-ctx-item" @click="gutterAction('clearFormat')">
                     <font-awesome-icon icon="eraser" class="me-ctx-icon" /><span>{{ $t('memo.gutterClearFormat') }}</span>
+                </button>
+                <!--
+                    v1.4.1.14（需求）：粘贴类的四项从右键菜单挪到块操作菜单里。
+                    先点行号把光标放到行末尾，再粘贴 —— 粘贴内容就接在这一行后面。
+                -->
+                <div class="me-ctx-sep"></div>
+                <button type="button" class="me-ctx-item" @click="gutterAction('pasteRich')">
+                    <font-awesome-icon icon="clipboard" class="me-ctx-icon" /><span>{{ $t('memo.ctxPaste') }}</span>
+                </button>
+                <button type="button" class="me-ctx-item" @click="gutterAction('pasteKeep')">
+                    <font-awesome-icon icon="clipboard" class="me-ctx-icon" /><span>{{ $t('memo.ctxPasteKeep') }}</span>
+                </button>
+                <button type="button" class="me-ctx-item" @click="gutterAction('pastePlain')">
+                    <font-awesome-icon icon="paste" class="me-ctx-icon" /><span>{{ $t('memo.ctxPastePlain') }}</span>
+                </button>
+                <button type="button" class="me-ctx-item" @click="gutterAction('pasteEscaped')">
+                    <font-awesome-icon icon="code" class="me-ctx-icon" /><span>{{ $t('memo.ctxPasteEscaped') }}</span>
                 </button>
                 <div class="me-ctx-sep"></div>
                 <!-- v1.4.1.9（需求）：聚焦块 / 退出聚焦 -->
@@ -1607,7 +1624,6 @@ import {
     resolveBlock,
     fetchNoteTags,
     saveNoteTags,
-    fetchTagCandidates,
     fetchNoteHistory,
     fetchNoteHistoryItem,
     restoreNoteHistory,
@@ -3262,10 +3278,11 @@ async function pasteFromClipboard(editor, mode) {
  *   paragraph —— 段落里（额外给「链接」）
  */
 const CTX_ACTIONS = {
-    paste: { icon: 'clipboard', label: 'memo.ctxPaste', hint: 'Ctrl+V', call: 'ctxPasteRich', kinds: ['empty'] },
-    pasteKeep: { icon: 'clipboard', label: 'memo.ctxPasteKeep', call: 'ctxPasteKeep', kinds: ['empty'] },
-    pastePlain: { icon: 'paste', label: 'memo.ctxPastePlain', hint: 'Ctrl+Shift+V', call: 'ctxPastePlain', kinds: ['empty'] },
-    pasteEscaped: { icon: 'code', label: 'memo.ctxPasteEscaped', call: 'ctxPasteEscaped', kinds: ['empty'] },
+    /*
+     * v1.4.1.14（需求）：粘贴类四项（粘贴 / 粘贴并保留源格式 / 粘贴为纯文本 / 粘贴转义文本）
+     * 已经从右键菜单挪到「行级栏 → 块操作菜单」。这里不再保留动作项 ——
+     * 即便设置里还写着这些 id，也会被静默忽略，不会重新出现在右键菜单里。
+     */
     selectAll: { icon: 'object-group', label: 'memo.ctxSelectAll', hint: 'Ctrl+A', call: 'ctxSelectAll', kinds: ['empty', 'paragraph'] },
     copy: { icon: 'copy', label: 'memo.ctxCopy', hint: 'Ctrl+C', call: 'ctxCopy', kinds: ['text', 'paragraph'] },
     cut: { icon: 'scissors', label: 'memo.ctxCut', hint: 'Ctrl+X', call: 'ctxCut', kinds: ['text', 'paragraph'] },
@@ -3339,11 +3356,11 @@ const SEL_DEFAULT = [
     '|', 'fontSize', 'textColor', 'superscript', 'subscript', '|', 'annotate', 'publish'
 ];
 
-const CTX_DEFAULT = {
-    empty: ['paste', 'pasteKeep', 'pastePlain', 'pasteEscaped', '|', 'selectAll'],
-    text: ['copy', 'cut', 'delete', 'annotate', '|', 'bold', 'italic', 'underline', 'strike'],
-    paragraph: ['copy', 'cut', 'delete', 'annotate', '|', 'link', '|', 'bold', 'italic', 'underline']
-};
+/*
+ * v1.4.1.14（需求）：右键菜单不再有「内置默认」——
+ * 设置里「右键菜单工具配置」为空时整个菜单都不加载。
+ * 原 CTX_DEFAULT 表因此删除；粘贴类四项已并入行级栏的块操作菜单。
+ */
 
 /** v1.3.3.2：当前选中的媒体节点名（图片 / 视频 / 音频 / 附件），否则空串 */
 function mediaSelectionName(editor) {
@@ -3686,19 +3703,25 @@ const CodeBlockView = CodeBlock.extend({
             copy.addEventListener('click', (ev) => {
                 ev.preventDefault();
                 const text = code.textContent || '';
+                /*
+                 * v1.4.1.14（需求）：复制成功显示「OK」，3 秒后恢复「复制」。
+                 * 注意：改按钮文字会触发 childList 变更，必须被 ignoreMutation 放过
+                 * （见下），否则 ProseMirror 会重建整个 NodeView —— 换行 / 折叠状态全丢，
+                 * 这正是「点复制后换行状态被取消」的真正原因。
+                 */
                 const done = () => {
                     copy.classList.add('is-ok');
-                    copy.textContent = '已复制';
+                    copy.textContent = 'OK';
                     window.setTimeout(() => {
                         copy.classList.remove('is-ok');
                         copy.textContent = '复制';
-                    }, 1200);
+                    }, 3000);
                 };
                 const fail = () => {
                     copy.textContent = '失败';
                     window.setTimeout(() => {
                         copy.textContent = '复制';
-                    }, 1200);
+                    }, 3000);
                 };
                 /*
                  * v1.4.1.9（修复「移动端复制不到内容」）：
@@ -3728,9 +3751,19 @@ const CodeBlockView = CodeBlock.extend({
                      * v1.3.4：行号层会频繁改 DOM（重建 span / 改 style）。
                      * 不把这些变化挡掉，ProseMirror 会认为「节点被外部改动」→ 重建 NodeView →
                      * 又触发一次行号渲染，形成死循环（实测 7 秒内 594 次）。
+                     *
+                     * v1.4.1.14（修复「点复制后换行状态被取消」）：
+                     * 复制按钮的文字从「复制」改成「OK」是一次 childList 变更，
+                     * 目标节点是按钮本身（不是 bar），旧判断放不过它 —— PM 于是重建 NodeView，
+                     * 只存在 DOM 上的 is-wrap / is-collapsed 类随之丢失，看起来就是「换行被取消了」。
+                     * 现在改成：外壳 wrap 内、且不属于可编辑区 code 的任何变更一律忽略；
+                     * code 里的内容变更仍然照常交给 PM。
                      */
                     if (m.type === 'attributes') return true;
-                    return m.target === wrap || m.target === bar || m.target === lines;
+                    const t = m.target;
+                    if (!t) return false;
+                    if (t === code || (code.contains && code.contains(t))) return false;
+                    return t === wrap || (wrap.contains && wrap.contains(t));
                 },
                 destroy() {
                     /* v1.4.1.9：NodeView 销毁时收掉尺寸监听与未执行的 rAF */
@@ -4581,14 +4614,14 @@ export default {
         },
         /**
          * v1.3.3（需求）：右键菜单的渲染清单。
-         * 配置过就按配置（未知 id 静默忽略），没配置按上下文用内置默认。
+         * 配置过就按配置（未知 id 静默忽略）。
+         * v1.4.1.14（需求）：配置为空时**不再用内置默认** —— 直接不加载右键菜单。
          */
         ctxMenuItems() {
             const kind = this.ctxMenu.kind || 'text';
             const raw = (this.editorConfig?.rightClickLines || []).join(' ').trim();
-            const tokens = raw
-                ? raw.split(/\s+/).filter(Boolean)
-                : (CTX_DEFAULT[kind] || CTX_DEFAULT.text).slice();
+            if (!raw) return [];
+            const tokens = raw.split(/\s+/).filter(Boolean);
             const out = [];
             let lastSep = true;
             tokens.forEach((id) => {
@@ -6134,7 +6167,10 @@ export default {
                 this.tags = [];
             }
         },
-        /** 输入即查候选（与瞬间发布页同一套交互：只管当前输入词，不做全量拉取） */
+        /**
+         * 输入即查候选（与瞬间发布页同一套交互：只管当前输入词，不做全量拉取）。
+         * v1.4.1.14（需求）：两段式 —— 聚焦只给登记分类的标签；输入后跨内容类型搜整个实例。
+         */
         onTagInput() {
             if (this._tagTimer) clearTimeout(this._tagTimer);
             this._tagTimer = setTimeout(() => this.loadTagCandidates(), 200);
@@ -6142,8 +6178,15 @@ export default {
         async loadTagCandidates() {
             const kw = String(this.tagInput || '').trim();
             try {
-                const r = await fetchTagCandidates(kw);
-                const list = Array.isArray(r?.tags) ? r.tags : [];
+                const params = new URLSearchParams({ instanceId: this.instanceId || '', type: 'register' });
+                if (kw) params.set('q', kw);
+                const res = await fetchWithAuth(`/api/dict/tags?${params.toString()}`);
+                const data = await res.json().catch(() => ({}));
+                const rows = Array.isArray(data) ? data : (data.list || []);
+                const list = rows
+                    .map((v) => String(v || '').trim())
+                    .filter(Boolean)
+                    .map((v) => ({ id: v, name: v }));
                 // 已选中的不再出现在候选里
                 this.tagCandidates = list.filter((c) => !this.tags.some((t) => t.name === c.name));
             } catch (e) {
@@ -6737,7 +6780,8 @@ export default {
         },
 
         /**
-         * v1.4.1.1（需求）：标记候选 —— 与发布瞬间页同一个接口，kind 换成 note。
+         * v1.4.1.1（需求）：标记候选 —— 与发布瞬间页同一个数据源。
+         * v1.4.1.14（需求）：两段式 —— 聚焦只给登记分类的标记；输入后跨内容类型搜整个实例。
          * 标记是「单选」的，所以输入框只有一个值，不与标签混用。
          */
         async queryMarker(queryString, cb) {
@@ -6748,9 +6792,9 @@ export default {
                 return;
             }
             try {
-                const params = new URLSearchParams({ instanceId: this.instanceId || '', kind: this.markerKind });
-                if (q) params.set('keyword', q);
-                const res = await fetchWithAuth(`/api/notes/markers?${params.toString()}`);
+                const params = new URLSearchParams({ instanceId: this.instanceId || '', type: 'register' });
+                if (q) params.set('q', q);
+                const res = await fetchWithAuth(`/api/dict/markers?${params.toString()}`);
                 const data = await res.json().catch(() => []);
                 const rows = Array.isArray(data) ? data : data.list || [];
                 const list = rows
@@ -6793,9 +6837,9 @@ export default {
          * v1.4.1.4（需求）：位置候选 —— 与瞬间 / 登记共用 locations 字典，
          * 光标进框给最近的记录，敲字按关键字过滤；结果按查询词缓存。
          *
-         * v1.4.1.6（需求）：两段式 —— 传当前模块的类型（记事 note / 待办 todo），
-         * 没输入时只给本模块的位置；一旦输入就跨类型搜整个实例。
-         * 缓存 key 带上类型，避免记事与待办在同一页面切换时串台。
+         * v1.4.1.14（需求）：聚焦时统一给「登记分类」的位置（type=register），
+         * 一旦输入就跨类型搜整个实例 —— 记事 / 待办与登记表单、发布瞬间同一套两段式口径。
+         * 缓存 key 仍带模块类型，避免记事与待办在同一页面切换时串台。
          */
         async queryLocation(queryString, cb) {
             const q = String(queryString || '').trim();
@@ -6806,9 +6850,9 @@ export default {
                 return;
             }
             try {
-                const params = new URLSearchParams({ instanceId: this.instanceId || '', type: kind });
+                const params = new URLSearchParams({ instanceId: this.instanceId || '', type: 'register' });
                 if (q) params.set('q', q);
-                const res = await fetchWithAuth(`/api/notes/locations?${params.toString()}`);
+                const res = await fetchWithAuth(`/api/dict/places?${params.toString()}`);
                 const data = await res.json().catch(() => []);
                 const rows = Array.isArray(data) ? data : data.list || [];
                 const list = rows
@@ -7288,20 +7332,22 @@ export default {
             if (this._listFolds.has(key)) this._listFolds.delete(key);
             else this._listFolds.add(key);
             this.applyListFoldCss();
-            this.syncGutter();
+            this.syncGutterAfterFold();
             /*
-             * v1.3.5（需求）：点行级栏的折叠按钮时，光标要落在所点击那一行的开头。
+             * v1.3.5（需求）：点行级栏的折叠按钮时，光标要落在所点击那一行。
+             * v1.4.1.14（需求）：改成落在**行末尾**。
              * 列表折叠的 key 是 DOM 选择器路径（见 domSelectorPath），
-             * 先按 key 找回 <li>，再换算成文档位置：
-             *   listItem 起点 → +1 是 paragraph 起点 → +2 是段内第一个字符。
+             * 先按 key 找回 <li>，再换算成文档位置：取 li 里第一个文本块的末尾。
              */
             const ed = this.editor;
             if (!ed) return;
             try {
                 const li = ed.view.dom.querySelector(key);
                 if (!li) return;
-                const base = ed.view.posAtDOM(li, 0);
-                const at = Math.min(base + 2, ed.state.doc.content.size);
+                const first = li.querySelector('p') || li;
+                const base = ed.view.posAtDOM(first, 0);
+                const $base = ed.state.doc.resolve(base);
+                const at = Math.min(base + ($base.parent.content.size - $base.parentOffset), ed.state.doc.content.size);
                 ed.chain().focus().setTextSelection(at).run();
             } catch (e) {
                 /* 折叠后 DOM 已重排 / 位置失效：忽略 */
@@ -7394,8 +7440,11 @@ export default {
             };
             this.$nextTick(() => this.placeGutterMenu());
             if (this.inputBar.open) this.inputBar = { open: false, style: {} };
-            // 顺手把光标放进这个块，后续操作（删除 / 批注）以它为目标
-            this.editor?.chain().focus().setTextSelection(pos + 1).run();
+            /*
+             * 顺手把光标放进这个块，后续操作（删除 / 批注）以它为目标。
+             * v1.4.1.14（需求）：光标落到**行末尾**（原来是行首）。
+             */
+            this.caretToBlockEnd(pos);
         },
         /** v1.3.4：按真实 DOM 尺寸校正行号菜单的位置，保证整块都在视口内 */
         placeGutterMenu() {
@@ -7472,7 +7521,8 @@ export default {
             if (node.isAtom || node.isLeaf) {
                 ed.chain().focus().setNodeSelection(pos).run();
             } else {
-                ed.chain().focus().setTextSelection(pos + 1).run();
+                /* v1.4.1.14（需求）：块操作的光标统一落到行末尾（原来是行首） */
+                ed.chain().focus().setTextSelection(pos + node.nodeSize - 1).run();
             }
         },
         gutterAction(action) {
@@ -7509,6 +7559,26 @@ export default {
                 } catch (e) {
                     /* 忽略 */
                 }
+                return;
+            }
+            /*
+             * v1.4.1.14（需求）：粘贴类从右键菜单挪到块操作菜单。
+             * selectBlockAt 已把光标放到行末尾，粘贴内容自然接在这一行后面。
+             */
+            if (action === 'pasteRich') {
+                this.ctxPasteRich();
+                return;
+            }
+            if (action === 'pasteKeep') {
+                this.ctxPasteKeep();
+                return;
+            }
+            if (action === 'pastePlain') {
+                this.ctxPastePlain();
+                return;
+            }
+            if (action === 'pasteEscaped') {
+                this.ctxPasteEscaped();
                 return;
             }
             if (action === 'delete') {
@@ -8530,6 +8600,15 @@ export default {
             if (tag === 'input' || tag === 'textarea') return true;
             event.preventDefault();
             if (!this.editor || this.mode !== 'wysiwyg') return false;
+            /*
+             * v1.4.1.14（需求）：设置里「右键菜单工具配置」为空时，不加载右键菜单。
+             * 此时也保持 preventDefault —— 编辑区里放行原生菜单只会挡住自己的浮层。
+             */
+            const ctxRaw = (this.editorConfig?.rightClickLines || []).join(' ').trim();
+            if (!ctxRaw) {
+                this.closeCtxMenu();
+                return false;
+            }
             /*
              * v1.3.7（需求）：表格里右击 / 长按不弹右键菜单。
              * 表格本身有列宽拖拽与单元格选中，再叠一层浮动菜单只会挡住操作。
@@ -9851,10 +9930,44 @@ export default {
              * 隐藏类由 syncGutter 一并挂到块 DOM 上（见该函数）。
              */
             this.foldsRev += 1;
+            this.syncGutterAfterFold();
+        },
+
+        /**
+         * v1.4.1.14（需求）：折叠 / 展开后行级栏要立刻重排两次。
+         *
+         * 原因：syncGutter 是「先量高度、最后才写隐藏样式表」。展开时第一次量的还是
+         * 旧样式（被展开的块 display:none，高度为 0）→ 这些块被跳过，行号/折叠/块操作按钮
+         * 全都不画；要等下一次滚动触发 syncGutter 才补上（需求里描述的正是这个现象）。
+         * 第一遍负责把样式表写对，第二遍再量就拿到真实高度了。
+         */
+        syncGutterAfterFold() {
+            this.syncGutter();
             this.syncGutter();
         },
 
-        /** 点标题左侧的折叠标记：只折叠这一节 */
+        /**
+         * v1.4.1.14（需求）：把光标放到某个顶层块的**末尾**。
+         * 原子块（图片 / 视频 / 分割线等）没有文字光标，退化为 NodeSelection。
+         */
+        caretToBlockEnd(pos) {
+            const ed = this.editor;
+            if (!ed) return;
+            const node = ed.state.doc.nodeAt(pos);
+            if (!node) return;
+            try {
+                if (node.isAtom || node.isLeaf) {
+                    ed.chain().focus().setNodeSelection(pos).run();
+                    return;
+                }
+                const at = Math.min(pos + node.nodeSize - 1, ed.state.doc.content.size);
+                ed.chain().focus().setTextSelection(at).run();
+            } catch (e) {
+                /* 位置失效：忽略 */
+            }
+        },
+
+        /** 点标题左侧的折叠标记：只折叠这一节（光标落到该标题行末尾） */
         toggleFoldAt(pos) {
             const ed = this.editor;
             if (!ed) return;
@@ -9862,18 +9975,13 @@ export default {
             if (set.has(pos)) set.delete(pos);
             else set.add(pos);
             this.foldsRev += 1;
-            this.syncGutter();
+            this.syncGutterAfterFold();
             /*
-             * v1.3.5（需求）：点行级栏的折叠按钮时，光标要落在所点击的那一行开头。
-             * pos 是 heading 节点的起始 offset，+1 进入节点内部（标题文字起点）；
-             * 这里放在折叠之后执行，光标不会因为内容高度变化而漂走。
+             * v1.3.5（需求）：点行级栏的折叠按钮时，光标要落在所点击的那一行。
+             * v1.4.1.14（需求）：改成落在**行末尾**（原来是行首）。
+             * 放在折叠之后执行，光标不会因为内容高度变化而漂走。
              */
-            try {
-                const at = Math.min(pos + 1, ed.state.doc.content.size);
-                ed.chain().focus().setTextSelection(at).run();
-            } catch (e) {
-                /* heading 已被删除 / 位置失效：忽略 */
-            }
+            this.caretToBlockEnd(pos);
         },
 
         // ---------------- 引用搜索：`[[` 文档 / `((` 块 ----------------

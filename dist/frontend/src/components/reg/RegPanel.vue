@@ -94,7 +94,17 @@
                             @click.stop="openBreakdown(item)"
                         >{{ fmtAmount(item) }}</button>
                         <span v-if="showDuration(item)" class="reg-item-duration">
-                            <em v-if="!isDurationItem(item)" class="reg-item-pipe">|</em>{{ durationText(item) }}
+                            <em v-if="!isDurationItem(item)" class="reg-item-pipe">|</em>
+                            <!--
+                                v1.4.1.14（需求）：时长结果改成可点击 ——
+                                点开看这一条的截止时间 / 起始时间（没有起始时间就用发生时间）。
+                            -->
+                            <button
+                                type="button"
+                                class="reg-item-duration-btn"
+                                :title="$t('reg.durationDetailOpen')"
+                                @click.stop="openDuration(item)"
+                            >{{ durationText(item) }}</button>
                         </span>
                         <!--
                             v1.4.1.3（需求）：条件判断的结果放在数值后面 —— 它在卡片上是一条
@@ -200,12 +210,14 @@
                         顺序变成「标记 → 发生对象 → 标签」，标记始终在发生对象之前。
                     -->
                     <div class="reg-item-meta">
-                        <div v-if="item.markerName" class="reg-item-markline">
-                            <span class="reg-item-mark">
+                        <!--
+                            v1.4.1.14（需求）：标记和发生对象排在同一行，且标记在发生对象前面
+                            （上一版把标记单独放了一行，这里改回同一行的首位）。
+                        -->
+                        <div v-if="item.markerName || item.subjectName || item.relatedName" class="reg-item-people">
+                            <span v-if="item.markerName" class="reg-item-mark">
                                 <font-awesome-icon icon="highlighter" />{{ item.markerName }}
                             </span>
-                        </div>
-                        <div v-if="item.subjectName || item.relatedName" class="reg-item-people">
                             <span v-if="item.subjectName">{{ $t('reg.fieldSubject') }}：{{ item.subjectName }}</span>
                             <span v-if="item.relatedName">{{ $t('reg.fieldRelated') }}：{{ item.relatedName }}</span>
                         </div>
@@ -338,6 +350,35 @@
         </el-dialog>
 
         <!--
+            v1.4.1.14（需求）：时长明细 —— 点卡片上的时长结果弹出。
+            显示截止时间与起始时间（没有起始时间就显示发生时间），
+            再把时长本身按条目的时长单位给一遍，账能对得上。
+        -->
+        <el-dialog v-model="durationVisible" :title="$t('reg.durationDetailTitle')" width="420px" append-to-body>
+            <div v-if="durationItem" class="reg-bd reg-dur">
+                <div class="reg-dur-row">
+                    <span class="reg-dur-label">
+                        {{ durationItem.startAt ? $t('reg.fieldStartAt') : $t('reg.fieldTime') }}
+                    </span>
+                    <strong>{{ fmtTime(durationItem.startAt || durationItem.occurredAt) }}</strong>
+                </div>
+                <div class="reg-dur-row">
+                    <span class="reg-dur-label">{{ $t('reg.fieldDueAt') }}</span>
+                    <strong v-if="durationItem.dueAt">{{ fmtTime(durationItem.dueAt) }}</strong>
+                    <span v-else class="reg-dur-none">{{ $t('reg.durationNoDue') }}</span>
+                </div>
+                <div class="reg-dur-row reg-dur-total">
+                    <span class="reg-dur-label">{{ $t('reg.durationValue') }}</span>
+                    <strong>{{ durationText(durationItem) }}</strong>
+                </div>
+                <p class="reg-bd-hint">{{ $t('reg.durationDetailHint') }}</p>
+            </div>
+            <template #footer>
+                <el-button size="small" type="primary" @click="durationVisible = false">{{ $t('common.close') }}</el-button>
+            </template>
+        </el-dialog>
+
+        <!--
             v1.4.1.9（需求）：条件判断结果明细 —— 点卡片上的结果值弹出。
             列出这个条目的全部判断条件（与登记表单 / 条目管理里定义的一致），
             并把「实际命中的第一组」标出来，方便核对为什么得到这个结论。
@@ -443,6 +484,9 @@ export default {
             /* v1.4.1.9：条件判断结果明细弹窗 */
             verdictVisible: false,
             verdictItem: null,
+            /* v1.4.1.14：时长明细弹窗 */
+            durationVisible: false,
+            durationItem: null,
         };
     },
     computed: {
@@ -807,20 +851,21 @@ export default {
             const v = Number.isFinite(n) ? n : 0;
             const abs = Math.abs(v);
             const unit = item.unit ? ` ${item.unit}${item.portion ? `/${item.portion}` : ''}` : '';
-            return `${sign}${sign ? abs : v}${unit}`;
+            /* v1.4.1.14：列表摘要最多 2 位小数 */
+            return `${sign}${sign ? this.fmt2(abs) : this.fmt2(v)}${unit}`;
         },
         /** v1.4.1.12：这条登记是不是「时长」类型（时长类型不再显示主数值） */
         isDurationItem(item) {
             return String((item && item.tracker && item.tracker.valueType) || '') === 'duration';
         },
-        /** v1.4.1.12：时长文本，如「90 分钟」 */
+        /** v1.4.1.12：时长文本，如「90 分钟」（v1.4.1.14：最多 2 位小数） */
         durationText(item) {
             const v = Number(item && item.durationValue);
             const unit = String((item && item.durationUnitLabel) || '');
             const abs = Number.isFinite(v) ? v : 0;
             const dir = Number(item && item.direction) || 0;
             const sign = dir === 1 ? '+' : (dir === -1 ? '-' : '');
-            return `${sign}${sign ? Math.abs(abs) : abs} ${unit}`.trim();
+            return `${sign}${sign ? this.fmt2(Math.abs(abs)) : this.fmt2(abs)} ${unit}`.trim();
         },
         /** v1.4.1.12：非时长类型且有截止时间 → 数值后面补「| 时长」 */
         showDuration(item) {
@@ -850,6 +895,11 @@ export default {
         openVerdict(item) {
             this.verdictItem = item || null;
             this.verdictVisible = !!item;
+        },
+        /* ── v1.4.1.14：时长明细 ─────────────────────────────── */
+        openDuration(item) {
+            this.durationItem = item || null;
+            this.durationVisible = !!item;
         },
         /** 单条条件是否命中（与后端 verdictOf 同一套六种运算符） */
         condMatches(c, total) {
@@ -895,11 +945,20 @@ export default {
             const unit = String((c && c.resultUnit) || '').trim();
             return `${name}${val}${unit}`;
         },
-        /** 数字展示：去掉浮点尾巴，最多 4 位小数 */
+        /** 数字展示：去掉浮点尾巴，最多 4 位小数（明细弹窗用） */
         fmtNum(v) {
             const n = Number(v);
             if (!Number.isFinite(n)) return '—';
             return String(Math.round(n * 10000) / 10000);
+        },
+        /**
+         * v1.4.1.14（需求）：列表上的数值 / 时长最多显示 2 位小数。
+         * 只用于卡片摘要（明细弹窗仍保留 4 位，核对账目时不被截断）。
+         */
+        fmt2(v) {
+            const n = Number(v);
+            if (!Number.isFinite(n)) return '0';
+            return String(Math.round(n * 100) / 100);
         },
         /** 默认数值 × 默认份量（份量为空 / 0 按 1） */
         defaultValueOf(item) {
@@ -1113,6 +1172,64 @@ export default {
     text-underline-offset: 3px;
 }
 
+/* v1.4.1.14：时长结果可点击（样式与数值同口径：正文色、点一下出明细） */
+.reg-item-duration-btn {
+    display: inline-flex;
+    align-items: baseline;
+    padding: 0 2px;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font-family: inherit;
+    font-size: inherit;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+}
+
+.reg-item-duration-btn:hover {
+    text-decoration: underline dotted;
+    text-underline-offset: 3px;
+}
+
+/* v1.4.1.14：时长明细弹窗 */
+.reg-dur {
+    gap: 2px;
+}
+
+.reg-dur-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 8px 2px;
+    border-bottom: 1px solid var(--el-border-color-lighter);
+    font-size: 13px;
+}
+
+.reg-dur-label {
+    color: var(--el-text-color-secondary);
+    font-size: 12px;
+}
+
+.reg-dur-row strong {
+    font-variant-numeric: tabular-nums;
+    color: var(--el-text-color-primary);
+}
+
+.reg-dur-none {
+    color: var(--el-text-color-placeholder);
+    font-size: 12px;
+}
+
+.reg-dur-total strong {
+    color: var(--el-color-primary);
+    font-size: 15px;
+}
+
+.reg-dur .reg-bd-hint {
+    margin-top: 8px;
+}
+
 /* v1.4.1.4：登记标记（与瞬间的标记同色系） */
 .reg-item-mark {
     display: inline-flex;
@@ -1283,14 +1400,12 @@ export default {
     font-size: 11px;
 }
 
-/* v1.4.1.11（需求）：标记独立成行，跟在「条目」那一行的下面 */
-.reg-item-markline {
-    margin-top: 4px;
-}
-
-.reg-item-markline .reg-item-mark {
-    /* 标记胶囊本身不带外边距，靠这一层与上下文拉开 */
-    vertical-align: middle;
+/*
+ * v1.4.1.14（需求）：标记回到「发生对象」同一行的最前面。
+ * v1.4.1.11 曾让标记独立成行，这里把那一行撤掉，标记胶囊直接进 .reg-item-people。
+ */
+.reg-item-people .reg-item-mark {
+    margin-right: 2px;
 }
 
 /* v1.4.1.13（需求）：位置独占「时间」的下一行（所有终端一致） */
@@ -1558,6 +1673,14 @@ a.reg-item-marker:hover {
 
 .reg-more-btn {
     padding: 0;
+    /* v1.4.1.14（需求）：「更多」按钮不要外框 */
+    border: 0;
+    background: transparent;
+}
+
+.reg-more-btn:hover {
+    border: 0;
+    color: var(--el-color-primary);
 }
 
 .reg-menu-icon {

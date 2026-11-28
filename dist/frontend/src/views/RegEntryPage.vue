@@ -190,30 +190,42 @@
                             <span></span>
                         </div>
                         <div v-for="(g, gi) in form.subGroups" :key="`sg-${gi}`" class="reg-sub-row">
-                            <el-input
-                                v-model="g.name"
-                                size="small"
-                                maxlength="60"
-                                :placeholder="$t('reg.subGroupNamePh')"
-                                @keydown.enter.prevent
-                            />
-                            <el-select v-model="g.direction" size="small" @change="() => syncSubSign(gi)">
-                                <el-option v-for="n in natures" :key="`sgn-${n.value}`" :label="$t(n.label)" :value="n.value" />
-                            </el-select>
-                            <el-input
-                                v-model="g.amount"
-                                size="small"
-                                inputmode="decimal"
-                                @input="(v) => onSubAmountInput(gi, v)"
-                                @keydown.enter.prevent
-                            />
-                            <el-input
-                                v-model="g.quantity"
-                                size="small"
-                                inputmode="decimal"
-                                :placeholder="$t('reg.fieldQuantityPh')"
-                                @keydown.enter.prevent
-                            />
+                            <!--
+                                v1.4.1.14（需求）：性质 / 数值两列的左右各画一条淡分隔线。
+                                用单元格包一层是为了让线能贯穿整行高度（直接给组件加 border 只有输入框那么高）。
+                            -->
+                            <div class="reg-sub-cell">
+                                <el-input
+                                    v-model="g.name"
+                                    size="small"
+                                    maxlength="60"
+                                    :placeholder="$t('reg.subGroupNamePh')"
+                                    @keydown.enter.prevent
+                                />
+                            </div>
+                            <div class="reg-sub-cell is-sep">
+                                <el-select v-model="g.direction" size="small" @change="() => syncSubSign(gi)">
+                                    <el-option v-for="n in natures" :key="`sgn-${n.value}`" :label="$t(n.label)" :value="n.value" />
+                                </el-select>
+                            </div>
+                            <div class="reg-sub-cell is-sep">
+                                <el-input
+                                    v-model="g.amount"
+                                    size="small"
+                                    inputmode="decimal"
+                                    @input="(v) => onSubAmountInput(gi, v)"
+                                    @keydown.enter.prevent
+                                />
+                            </div>
+                            <div class="reg-sub-cell is-sep">
+                                <el-input
+                                    v-model="g.quantity"
+                                    size="small"
+                                    inputmode="decimal"
+                                    :placeholder="$t('reg.fieldQuantityPh')"
+                                    @keydown.enter.prevent
+                                />
+                            </div>
                             <button type="button" class="reg-sub-del" :title="$t('common.delete')" @click="removeSubGroup(gi)">
                                 <font-awesome-icon icon="times" />
                             </button>
@@ -261,42 +273,50 @@
                             <span></span>
                         </div>
                         <div v-for="(c, ci) in form.conditions" :key="`cd-${ci}`" class="reg-sub-row">
-                            <el-select v-model="c.op" size="small" :disabled="condLocked">
-                                <el-option v-for="op in conditionOps" :key="`op-${op}`" :label="opLabel(op)" :value="op" />
-                            </el-select>
-                            <el-input
-                                v-model="c.value"
-                                size="small"
-                                inputmode="decimal"
-                                :disabled="condLocked"
-                                @input="(v) => onCondNumberInput(c, 'value', v)"
-                                @keydown.enter.prevent
-                            />
-                            <el-input
-                                v-model="c.result"
-                                size="small"
-                                maxlength="40"
-                                :disabled="condLocked"
-                                :placeholder="$t('reg.condResultPh')"
-                                @keydown.enter.prevent
-                            />
-                            <el-input
-                                v-model="c.resultValue"
-                                size="small"
-                                inputmode="decimal"
-                                :disabled="condLocked"
-                                :placeholder="$t('reg.condResultValuePh')"
-                                @input="(v) => onCondNumberInput(c, 'resultValue', v)"
-                                @keydown.enter.prevent
-                            />
-                            <el-input
-                                v-model="c.resultUnit"
-                                size="small"
-                                maxlength="8"
-                                :disabled="condLocked"
-                                :placeholder="$t('reg.condResultUnitPh')"
-                                @keydown.enter.prevent
-                            />
+                            <div class="reg-sub-cell">
+                                <el-select v-model="c.op" size="small" :disabled="condLocked">
+                                    <el-option v-for="op in conditionOps" :key="`op-${op}`" :label="opLabel(op)" :value="op" />
+                                </el-select>
+                            </div>
+                            <div class="reg-sub-cell is-sep">
+                                <el-input
+                                    v-model="c.value"
+                                    size="small"
+                                    inputmode="decimal"
+                                    :disabled="condLocked"
+                                    @input="(v) => onCondNumberInput(c, 'value', v)"
+                                    @keydown.enter.prevent
+                                />
+                            </div>
+                            <div class="reg-sub-cell is-sep">
+                                <!-- v1.4.1.14（需求）：结果名 / 结果值 / 单位不再给 placeholder -->
+                                <el-input
+                                    v-model="c.result"
+                                    size="small"
+                                    maxlength="40"
+                                    :disabled="condLocked"
+                                    @keydown.enter.prevent
+                                />
+                            </div>
+                            <div class="reg-sub-cell is-sep">
+                                <el-input
+                                    v-model="c.resultValue"
+                                    size="small"
+                                    inputmode="decimal"
+                                    :disabled="condLocked"
+                                    @input="(v) => onCondNumberInput(c, 'resultValue', v)"
+                                    @keydown.enter.prevent
+                                />
+                            </div>
+                            <div class="reg-sub-cell is-sep">
+                                <el-input
+                                    v-model="c.resultUnit"
+                                    size="small"
+                                    maxlength="8"
+                                    :disabled="condLocked"
+                                    @keydown.enter.prevent
+                                />
+                            </div>
                             <button
                                 v-if="!condLocked"
                                 type="button"
@@ -376,7 +396,7 @@
                 </div>
 
                 <!-- 发生人 / 关联人 -->
-                <div class="reg-cell reg-span-3">
+                <div class="reg-cell reg-span-3 reg-people-sep">
                     <span class="reg-cell-label">{{ $t('reg.fieldSubject') }}</span>
                     <el-autocomplete
                         v-model="form.subjectName"
@@ -450,10 +470,14 @@
                         class="reg-plain reg-full"
                         multiple
                         filterable
+                        remote
                         allow-create
                         default-first-option
                         :reserve-keyword="false"
+                        :remote-method="searchTags"
+                        :loading="tagSearching"
                         :placeholder="$t('reg.fieldTagsPh')"
+                        @visible-change="onTagVisible"
                         @keydown="onTagKeydown"
                     >
                         <el-option v-for="t in tagOptions" :key="t" :label="t" :value="t" />
@@ -575,13 +599,17 @@ import FilePickerDialog from '@/components/notes/FilePickerDialog.vue';
 import UploadTargetDialog from '@/components/upload/UploadTargetDialog.vue';
 import { defaultUploadFolder, uploadOne, importUrlToBed } from '@/utils/uploadTarget';
 
+/*
+ * v1.4.1.14（需求）：移除「单价」类型 —— 存量本身就能记录单价信息
+ * （数值 × 份量），多一个同义类型只会让人不知道该选哪个。
+ * 库里没有 price 类型的历史数据（已核对），所以直接摘掉，不需要做映射。
+ */
 const VALUE_TYPES = [
     { value: 'flow', label: 'reg.typeFlow', hint: 'reg.typeHintFlow' },
     { value: 'stock', label: 'reg.typeStock', hint: 'reg.typeHintStock' },
     { value: 'count', label: 'reg.typeCount', hint: 'reg.typeHintCount' },
     { value: 'duration', label: 'reg.typeDuration', hint: 'reg.typeHintDuration' },
     { value: 'ratio', label: 'reg.typeRatio', hint: 'reg.typeHintRatio' },
-    { value: 'price', label: 'reg.typePrice', hint: 'reg.typeHintPrice' },
 ];
 
 /**
@@ -703,6 +731,12 @@ export default {
             candidates: { places: [], subjects: [], related: [], units: [], portions: [], tags: [], markers: [] },
             /** v1.4.1.6：位置候选「输入后跨类型搜索」的结果缓存（key = 小写关键字） */
             placesCache: {},
+            /** v1.4.1.14：标记候选的两段式缓存（key = 小写关键字；空串 = 登记分类） */
+            markerCache: {},
+            /** v1.4.1.14：标签候选远程搜索的 loading（只影响下拉里的转圈） */
+            tagSearching: false,
+            /** v1.4.1.14：标签候选 —— 从 computed 改成数据字段（remote 搜索要能整体替换） */
+            tagOptions: [],
             pickerVisible: false,
             /** v1.3.5.9：附件视图（与瞬间编辑页同形：fileId / url / thumbUrl / mediaKind） */
             attachmentViews: [],
@@ -798,7 +832,6 @@ export default {
             return String(this.form.valueType || '') === 'duration';
         },
         portionOptions() { return this.candidates.portions || []; },
-        tagOptions() { return this.candidates.tags || []; },
     },
     watch: {
         /*
@@ -968,6 +1001,10 @@ export default {
             this.ready = false;
             this.attachMap = {};
             this.attachmentViews = [];
+            /* v1.4.1.14：换一条记录时清掉上一轮的标记 / 标签候选缓存 */
+            this.markerCache = {};
+            this.placesCache = {};
+            this.tagOptions = [];
             this.docTitle = '';
             this.pendingFiles = [];
             this.pendingLink = '';
@@ -1081,6 +1118,8 @@ export default {
                     this.candidates = {
                         places: [], subjects: [], related: [], units: [], portions: [], tags: [], markers: [], ...data,
                     };
+                    /* v1.4.1.14：标签候选改为数据字段（remote 搜索会整体替换），这里先灌入登记分类这一批 */
+                    this.tagOptions = (this.candidates.tags || []).slice();
                 }
             } catch (e) {
                 /* 候选失败不阻断表单 */
@@ -1244,9 +1283,97 @@ export default {
                 this.suggestPlaces(String(q || '').trim(), cb);
                 return;
             }
+            /* v1.4.1.14（需求）：标记也改成两段式（聚焦登记分类 / 输入跨类型） */
+            if (key === 'markers') {
+                this.suggestMarkers(String(q || '').trim(), cb);
+                return;
+            }
             const kw = String(q || '').trim().toLowerCase();
             const arr = (this.candidates && this.candidates[key]) || [];
             cb(arr.filter((v) => !kw || String(v).toLowerCase().includes(kw)).slice(0, 20).map((v) => ({ value: v })));
+        },
+        /**
+         * v1.4.1.14（需求）：登记表单「标记」候选的两段式。
+         *   · 光标刚进框（q 为空）→ 只给登记分类的标记（candidates.markers）；
+         *   · 开始输入 → 当前实例内跨类型搜（记事 / 待办 / 瞬间 / 文章填过的也能选）。
+         */
+        async suggestMarkers(q, cb) {
+            const local = (this.candidates && this.candidates.markers) || [];
+            const kw = String(q || '').trim().toLowerCase();
+            if (!kw) {
+                const list = local.slice(0, 20).map((v) => ({ value: v }));
+                this.markerCache[''] = list;
+                cb(list);
+                return;
+            }
+            if (this.markerCache[kw]) {
+                cb(this.markerCache[kw]);
+                return;
+            }
+            const localHit = local.filter((v) => String(v).toLowerCase().includes(kw)).slice(0, 20);
+            try {
+                const params = new URLSearchParams({ instanceId: this.instanceId || '', q, type: 'register' });
+                const res = await fetchWithAuth(`/api/dict/markers?${params.toString()}`);
+                const data = await res.json().catch(() => ({}));
+                const rows = Array.isArray(data) ? data : (data.list || []);
+                const seen = new Set(localHit.map((v) => v.toLowerCase()));
+                const out = localHit.slice();
+                for (const v of rows) {
+                    const s = String(v || '').trim();
+                    if (!s || seen.has(s.toLowerCase())) continue;
+                    seen.add(s.toLowerCase());
+                    out.push(s);
+                    if (out.length >= 20) break;
+                }
+                const list = out.slice(0, 20).map((v) => ({ value: v }));
+                this.markerCache[kw] = list;
+                cb(list);
+            } catch (e) {
+                cb(localHit.map((v) => ({ value: v })));
+            }
+        },
+        /**
+         * v1.4.1.14（需求）：登记表单「标签」候选 —— 聚焦只给登记分类的标签，
+         * 输入后到全实例跨内容类型搜。el-select 走 remote，所以这里直接换 tagOptions。
+         */
+        async searchTags(q) {
+            const kw = String(q || '').trim();
+            const local = (this.candidates && this.candidates.tags) || [];
+            if (!kw) {
+                this.tagOptions = local.slice();
+                return;
+            }
+            const lower = kw.toLowerCase();
+            const localHit = local.filter((v) => String(v).toLowerCase().includes(lower));
+            this.tagSearching = true;
+            try {
+                const params = new URLSearchParams({ instanceId: this.instanceId || '', q: kw, type: 'register' });
+                const res = await fetchWithAuth(`/api/dict/tags?${params.toString()}`);
+                const data = await res.json().catch(() => ({}));
+                const rows = Array.isArray(data) ? data : (data.list || []);
+                const seen = new Set(localHit.map((v) => String(v).toLowerCase()));
+                const out = localHit.slice();
+                for (const v of rows) {
+                    const s = String(v || '').trim();
+                    if (!s || seen.has(s.toLowerCase())) continue;
+                    seen.add(s.toLowerCase());
+                    out.push(s);
+                    if (out.length >= 40) break;
+                }
+                this.tagOptions = out;
+            } catch (e) {
+                this.tagOptions = localHit;
+            } finally {
+                this.tagSearching = false;
+            }
+        },
+        /** 标签下拉收起后把候选还原成「登记分类」，下次聚焦仍是本模块优先 */
+        onTagVisible(open) {
+            if (open) {
+                if (!this.tagSearching) this.tagOptions = (this.candidates.tags || []).slice();
+                return;
+            }
+            this.tagOptions = (this.candidates.tags || []).slice();
         },
         /**
          * v1.4.1.6（需求）：登记表单的位置候选。
@@ -1764,6 +1891,14 @@ export default {
 .reg-span-2 { grid-column: span 2; }
 
 /*
+ * v1.4.1.14（需求）：发生对象 / 关联对象之间的分隔线，
+ * 颜色与「发生时间」输入框右边框（.reg-time-cell + .reg-time-cell 的左边线）一致。
+ */
+.reg-cell.reg-people-sep {
+    border-right-color: var(--el-border-color-lighter);
+}
+
+/*
  * v1.4.1.12（需求）：发生时间 / 起始时间 / 截止时间 / 时长单位四项同一行。
  * 六列栅格放不下四等分，所以在整行单元格里再开一个四列内网格；
  * 单元格自身的内边距交给内网格，边框用左边线补齐，视觉上仍是同一张表。
@@ -1782,6 +1917,18 @@ export default {
     gap: 2px;
     min-width: 0;
     padding: 6px 10px 8px;
+}
+/*
+ * v1.4.1.14（修复移动端清空按钮点不到）：
+ * el-date-picker 的根节点自带固定宽度（Element Plus 的 --el-date-editor-width: 220px），
+ * .reg-plain 的 width:100% 因为作用域 id 不落透传组件而失效。
+ * 四列布局下桌面端每格刚好够宽，移动端每格只有 ~188px —— 输入框实际还是 220px，
+ * 直接压到右边格子上，尾部的清空按钮落在隔壁单元格底下，点不到。
+ * 这里用 :deep 把宽度真正压回 100%，输入框与清空按钮都回到本格之内。
+ */
+.reg-time-cell :deep(.el-date-editor.el-input) {
+    width: 100%;
+    min-width: 0;
 }
 .reg-time-cell + .reg-time-cell {
     border-left: 1px solid var(--el-border-color-lighter);
@@ -2126,12 +2273,32 @@ export default {
     /*
      * v1.4.1.11（需求）：份量列缩短一点（1fr → 0.75fr）—— 这一列一般只填 1 / 0.5 这类数字，
      * 原来和「数值」几乎同宽太浪费；省下的宽度留给「名称」。
+     * v1.4.1.14（需求）：列间距改为 0，间隔交给 .reg-sub-cell 的内边距，
+     * 这样竖分隔线才能贴着单元格画满整行高度。
      */
     grid-template-columns: minmax(0, 2fr) minmax(0, 1.2fr) minmax(0, 1.2fr) minmax(0, 0.75fr) 30px;
     align-items: center;
-    gap: 8px;
+    gap: 0;
     padding: 5px 0;
     border-bottom: 1px solid var(--el-border-color-lighter);
+}
+/*
+ * v1.4.1.14（需求）：子项数值 / 条件判断两张表的列分隔线。
+ * 颜色统一取 --el-border-color-lighter（与「发生时间」输入框右边框同一条线），
+ * 比表格外框的 --el-border-color 淡一档，读起来是同一张表但不抢正文。
+ */
+.reg-sub-cell {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    padding: 0 6px;
+}
+.reg-sub-cell > * {
+    width: 100%;
+    min-width: 0;
+}
+.reg-sub-cell.is-sep {
+    border-left: 1px solid var(--el-border-color-lighter);
 }
 .reg-cond-table .reg-sub-row {
     /*
@@ -2148,7 +2315,8 @@ export default {
     border-bottom: 1px solid var(--el-border-color-lighter);
 }
 .reg-sub-row--head span {
-    padding-left: 2px;
+    /* v1.4.1.14：与 .reg-sub-cell 的内边距对齐（列间距改成 0 之后必须同步） */
+    padding: 0 6px;
 }
 .reg-sub-del {
     width: 26px;
@@ -2208,15 +2376,23 @@ export default {
      */
     .reg-sub-row {
         grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 0.55fr) 26px;
-        gap: 5px;
+        gap: 0;
+    }
+    /* v1.4.1.14：窄屏收一档内边距，给输入框留出更多可视宽度 */
+    .reg-sub-cell {
+        padding: 0 4px;
+    }
+    .reg-sub-row--head span {
+        padding: 0 4px;
     }
     .reg-cond-table .reg-sub-row {
         /*
          * v1.4.1.12（需求）：移动端「条件」列缩短到刚好放下选项值（>= / != 这类两字符），
          * 「单位」列也短一点，把宽度让给结果名。
+         * v1.4.1.14（需求）：单位列再收窄（44 → 36），省出的宽度全部给「结果名」。
          */
-        grid-template-columns: 52px minmax(0, 0.85fr) minmax(0, 1.25fr) minmax(0, 0.85fr) 44px 26px;
-        gap: 4px;
+        grid-template-columns: 52px minmax(0, 0.9fr) minmax(0, 1.55fr) minmax(0, 0.8fr) 36px 26px;
+        gap: 0;
     }
 }
 
@@ -2289,6 +2465,20 @@ export default {
     }
     .reg-time-cell {
         padding: 6px 8px 8px;
+    }
+    /*
+     * v1.4.1.14（需求）：移动端时间输入框去掉前面的日历图标，
+     * 输入起点前移到图标的位置 —— 窄屏下图标 + 文字 + 清空按钮挤在一起，
+     * 清空按钮会被挤出可视区点不到。桌面端保留图标。
+     */
+    .reg-time-cell :deep(.el-input__prefix) {
+        display: none;
+    }
+    .reg-time-cell :deep(.el-input__wrapper) {
+        padding-left: 0;
+    }
+    .reg-time-cell :deep(.el-input__inner) {
+        padding-left: 0;
     }
     .reg-time-cell:nth-child(3) {
         border-left: 0;

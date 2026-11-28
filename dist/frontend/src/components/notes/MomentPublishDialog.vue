@@ -250,11 +250,15 @@
                     size="small"
                     multiple
                     filterable
+                    remote
                     allow-create
                     default-first-option
                     placement="top"
                     :reserve-keyword="false"
+                    :remote-method="searchTags"
+                    :loading="tagSearching"
                     :placeholder="$t('notes.tagPlaceholder')"
+                    @visible-change="onTagVisible"
                     @keydown="onTagKeydown"
                 >
                     <el-option v-for="t in tagOptions" :key="t.id" :label="t.name" :value="t.name">
@@ -541,6 +545,10 @@ export default {
             /** v1.3.3：小眼睛浮层的状态（src / kind / name / 锚点） */
             assetFloat: null,
             tagOptions: [],
+            /** v1.4.1.14：登记分类的标签候选原样留存（remote 搜索后要能还原） */
+            tagOptionsDefault: [],
+            /** v1.4.1.14：标签候选远程搜索的 loading */
+            tagSearching: false,
             maxChars: MOMENT_MAX_CHARS,
             submitting: false,
             uploading: false,
@@ -1293,9 +1301,8 @@ export default {
          *   有内容 = 按关键字在数据表里查同类记录。
          * 只查当前账户 + 当前实例，与标签输入框同一套隔离口径。
          *
-         * v1.4.1.6（需求）：两段式 —— 传 type=moment，
-         *   没输入时后端只给「瞬间」这一类的位置（不掺登记 / 记事 / 待办）；
-         *   一旦输入就跨类型搜整个实例，别处填过的同一地点也能搜到。
+         * v1.4.1.14（需求）：聚焦时给「登记分类」的位置（type=register），
+         *   一旦输入就跨类型搜整个实例 —— 与登记表单 / 记事 / 待办同一套两段式口径。
          */
         async queryLocation(queryString, cb) {
             const q = String(queryString || '').trim();
@@ -1305,9 +1312,9 @@ export default {
                 return;
             }
             try {
-                const params = new URLSearchParams({ instanceId: this.instanceId || '', type: 'moment' });
+                const params = new URLSearchParams({ instanceId: this.instanceId || '', type: 'register' });
                 if (q) params.set('q', q);
-                const res = await fetchWithAuth(`/api/notes/locations?${params.toString()}`);
+                const res = await fetchWithAuth(`/api/dict/places?${params.toString()}`);
                 const data = await res.json().catch(() => []);
                 const rows = Array.isArray(data) ? data : data.list || [];
                 const list = rows
@@ -1323,9 +1330,9 @@ export default {
 
         /* ── 标记候选（v1.3.5.1） ────────────────────────────────── */
         /**
-         * 交互与位置候选一致，但数据源是独立的 markers 表：
-         * 后端按「当前账户 + 当前实例 + kind=moment」隔离，类型之间互不串。
-         * 一条内容只能有一个标记，所以 el-autocomplete 单选即可。
+         * 交互与位置候选一致，但数据源是独立的 markers 表。
+         * v1.4.1.14（需求）：两段式 —— 聚焦只给登记分类的标记；
+         * 输入后跨内容类型搜整个实例。一条内容只能有一个标记，单选即可。
          */
         async queryMarker(queryString, cb) {
             const q = String(queryString || '').trim();
@@ -1337,10 +1344,10 @@ export default {
             try {
                 const params = new URLSearchParams({
                     instanceId: this.instanceId || '',
-                    kind: 'moment'
+                    type: 'register'
                 });
-                if (q) params.set('keyword', q);
-                const res = await fetchWithAuth(`/api/notes/markers?${params.toString()}`);
+                if (q) params.set('q', q);
+                const res = await fetchWithAuth(`/api/dict/markers?${params.toString()}`);
                 const data = await res.json().catch(() => []);
                 const rows = Array.isArray(data) ? data : data.list || [];
                 const list = rows
@@ -1410,11 +1417,62 @@ export default {
             );
         },
 
-        async loadTags() {            try {
-                const res = await fetchWithAuth(`/api/notes/tags?instanceId=${encodeURIComponent(this.instanceId || '')}`);
-                const data = await res.json().catch(() => []);
-                this.tagOptions = Array.isArray(data) ? data : [];
+        /**
+         * v1.4.1.14（需求）：标签候选两段式。
+         *   · 聚焦（没输入）→ 只给登记分类的标签；
+         *   · 输入内容 → 全实例跨内容类型搜（/api/dict/tags），再并上本地命中。
+         * el-select 走 remote，所以这里直接整体替换 tagOptions（保持 {id,name,count} 形状）。
+         */
+        async searchTags(q) {
+            const kw = String(q || '').trim();
+            const local = Array.isArray(this.tagOptionsDefault) ? this.tagOptionsDefault : [];
+            if (!kw) {
+                this.tagOptions = local.slice();
+                return;
+            }
+            const lower = kw.toLowerCase();
+            const localHit = local.filter((t) => String(t.name || '').toLowerCase().includes(lower));
+            this.tagSearching = true;
+            try {
+                const params = new URLSearchParams({ instanceId: this.instanceId || '', q: kw, type: 'register' });
+                const res = await fetchWithAuth(`/api/dict/tags?${params.toString()}`);
+                const data = await res.json().catch(() => ({}));
+                const rows = Array.isArray(data) ? data : (data.list || []);
+                const seen = new Set(localHit.map((t) => String(t.name || '').toLowerCase()));
+                const out = localHit.slice();
+                for (const v of rows) {
+                    const s = String(v || '').trim();
+                    if (!s || seen.has(s.toLowerCase())) continue;
+                    seen.add(s.toLowerCase());
+                    out.push({ id: s, name: s, count: '' });
+                    if (out.length >= 40) break;
+                }
+                this.tagOptions = out;
             } catch (e) {
+                this.tagOptions = localHit;
+            } finally {
+                this.tagSearching = false;
+            }
+        },
+        /** 下拉收起后把候选还原成「登记分类」，下次聚焦仍是本模块优先 */
+        onTagVisible(open) {
+            if (open) {
+                if (!this.tagSearching) this.tagOptions = (this.tagOptionsDefault || []).slice();
+                return;
+            }
+            this.tagOptions = (this.tagOptionsDefault || []).slice();
+        },
+
+        async loadTags() {
+            try {
+                /* v1.4.1.14：聚焦口径改成「登记分类」的标签 */
+                const res = await fetchWithAuth(`/api/notes/tags?instanceId=${encodeURIComponent(this.instanceId || '')}&kind=register`);
+                const data = await res.json().catch(() => []);
+                // v1.3.5.6：标签接口返回 { id, name, count }，直接当选项用
+                this.tagOptionsDefault = Array.isArray(data) ? data : [];
+                this.tagOptions = this.tagOptionsDefault.slice();
+            } catch (e) {
+                this.tagOptionsDefault = [];
                 this.tagOptions = [];
             }
         },

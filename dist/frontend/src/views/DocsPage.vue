@@ -1118,6 +1118,32 @@ const ZH = {
       ]
     },
     {
+      id: 'whatsnew-14114',
+      title: '九十四、v1.4.1.14 更新要点',
+      intro: '这一版把「位置 / 标记 / 标签」三处候选统一成「按模块隔离、又能共用」：聚焦时只给本模块（登记分类）的词，一旦开始输入就跨类型搜全部，登记、瞬间、记事、待办四个编辑器走同一套接口。编辑区修了五处与光标、行级栏相关的毛病 —— 折叠后展开要滚动行级栏才出现，点折叠按钮或块操作按钮时光标不落在行末尾。代码块「复制」以前会顺手取消换行，现在完全不动换行状态，按钮还会变成「OK」三秒后复原。登记侧把时长结果做成可点的数值、点开看明细；标记挪到「发生对象」同一行的前面；数值与时长统一最多 2 位小数；「更多」按钮去掉外框；条件判断的三处占位清空；手机端收窄单位列、时间框去掉日历图标让「清空」能点到；并移除了已被「存量」替代的「单价」类型。',
+      items: [
+        { t: '位置 / 标记 / 标签：按模块隔离，又能共用', d: '以前这三处的候选要么只按类型死板过滤，要么跨类型全混在一起。现在统一成两段式：输入框还没内容时（聚焦即触发）只给本模块的词 —— 登记表单、瞬间发布、记事与待办编辑器一律给「登记」分类下的位置 / 标记 / 标签；一旦开始打字，就忽略类型、跨全部内容类型去搜。这样既不会一打开就被别的模块的词刷屏，想复用别处的词也照样搜得到。' },
+        { t: '三个候选接口统一收口', d: '新增 /api/dict/places、/api/dict/markers、/api/dict/tags 三个接口，四个编辑器全部改走它们，口径只在后端一处维护（keyword 为空按类型给，非空忽略类型跨类型给，去重取 20 条）。标签跨类型搜索时排除「文件」标签 —— 那是另一套体系，混进来只会干扰。' },
+        { t: '时长结果可以点开看明细', d: '「我的发布 → 登记」列表里，时长那一项从纯文字改成按钮样式，点一下弹出「时长信息」：起始时间、截止时间、时长各一行，底部附一句口径说明。没有起始时间时，起算点按发生时间，弹窗里显示的就是发生时间，不会留空让人猜。' },
+        { t: '代码块复制不再取消换行', d: '以前在代码块上开了「换行」再去点「复制」，按钮文字一变，整个代码块的 DOM 就被编辑器重建了一次，只存在于 DOM 上的换行 / 折叠状态类跟着丢，看起来就是换行被取消了。现在让编辑器的变更过滤放过代码块内部的文字变化，复制只有按钮文字在动，换行与折叠状态都保持原样。' },
+        { t: '复制按钮变「OK」', d: '点「复制」成功后按钮文字变成「OK」，3 秒后自动变回「复制」，不用再靠猜有没有复制上。' },
+        { t: '折叠后展开，行级栏不再「迟到」', d: '把一个 h 标题或列表折叠再展开，左侧行级栏（行号 / 折叠箭头 / 块操作）要滚动一下才冒出来。原因是行级栏的高度是先量后写：展开的那一帧量到的还是旧高度，写进去就错位。现在展开后连算两次，第二次量到的才是真实高度，行级栏立刻归位。' },
+        { t: '折叠与块操作，光标落到行末尾', d: '点 h 标题或列表行的折叠按钮、点行级栏的块操作按钮，光标以前会跳到别处或干脆不落。现在这三种操作都把光标放到该行文字的末尾，折叠完想接着写就在原地。' },
+        { t: '四个粘贴项搬进块操作菜单', d: '右键默认菜单里的「粘贴 / 粘贴并保留源格式 / 粘贴为纯文本 / 粘贴转义文本」四项移到行级栏的块操作菜单里，右键默认菜单整块移除。另外「右键菜单工具配置」为空时不再加载右键菜单 —— 以前空配置也会弹一个只有粘贴项的壳子，现在直接不弹，交给浏览器原生菜单。' },
+        { t: '列表里的标记并到发生对象前面', d: '标记胶囊并入底部信息块，和「发生对象」同一行，排在它前面，不再单独占一行。桌面上也不再靠样式强行换行，各终端一致。' },
+        { t: '数值与时长最多 2 位小数', d: '登记列表里的数值、时长结果统一只保留 2 位小数（以前是 4 位，像 12.3456 这种看着累）。明细弹窗里仍保留 4 位，需要精确值的时候点进去看。' },
+        { t: '「更多」按钮去掉外框', d: '登记列表每条的「更多」按钮原来是带边框的方块，现在是纯图标，悬停才有浅底，和旁边的操作按钮不再抢视线。' },
+        { t: '子项与条件表格补上淡分隔线', d: '「子项数值」表在「性质」「数值」两列，「条件判断」表在「判断值 / 结果名 / 结果值」三列的左右各画一条淡分隔线，颜色与「发生时间」输入框的右边框一致。列多的时候眼睛不用来回对。' },
+        { t: '发生对象与关联对象的分隔线对齐', d: '两者中间那条竖线原来比时间输入框的边框深一档，现在改成同一个颜色，整块字段的边界看起来是齐的。' },
+        { t: '条件判断三处占位清空', d: '「结果名 / 结果值 / 单位」三个输入框不再有 placeholder，空着就是空着，不会被「例如：奖励」这类提示词占满。' },
+        { t: '手机端条件表：单位列收窄', d: '手机上「单位」列缩到刚好放下两三个字，让出来的宽度给「结果名」，名字长一点也不会被截成省略号。' },
+        { t: '手机端时间框：去掉日历图标，清空点得到', d: '「发生时间 / 起始时间 / 截止时间」前面的日历图标在手机上去掉了，输入起点直接顶到左边；同时把日期选择器的宽度真正压到单元格宽度以内（它自带 220px 的固定宽度，会把右侧的「清空」按钮挤出格子，导致点不到）。现在图标完整落在格子里，点一下就能清空。' },
+        { t: '移除「单价」类型', d: '「单价」在数值类型里已被「存量」覆盖 —— 存量本身就是余额 / 结余口径，单价再单独占一个类型只会让人纠结选哪个。表单与管理页的类型下拉都已去掉，库里没有这一类的历史数据，不需要做映射。' },
+        { t: '手机端节点树抽屉盖在工具条之上', d: '记事管理页的节点树抽屉在手机上原来会被光标工具条、选中工具条、列表条、标题条与右键菜单压住，抽屉打开时上面还露着半截工具条。现在抽屉层级提到这些之上，遮罩也一并抬高，打开就是完整的一层。' },
+        { t: '升级兼容', d: '本版没有新增表、没有新增列、没有迁移，只是新增了三个只读的候选接口与前端交互调整；类型枚举里保留了旧的 price 值以兼容历史请求，界面不再给出该选项。直接覆盖代码或镜像即可，历史登记、记事、标签与既有链接都不受影响。' }
+      ]
+    },
+    {
       id: 'whatsnew-14113',
       title: '九十三、v1.4.1.13 更新要点',
       intro: '这一版主要是四处修补：从「我的发布 → 登记」点编辑时，带条件判断的条目会白屏打不开；手机上长按节点菜单关掉一次后就再也弹不出来；登记列表里「位置」和「标记」的位置不顺手；登记表单里「标签」夹在人物与位置中间。全部修好后，列表顺序是「时间 → 位置 → 条目 → 详情 → 标记 → 发生对象 → 标签」，表单底部是「位置 → 标记 → 标签」。',
@@ -2904,6 +2930,32 @@ const EN = {
         { t: 'Zero line and mobile tooltip', d: 'The value-0 grid line becomes a dashed line with theme-aware colour (light grey in dark mode so it does not disappear). Tapping outside the chart on a phone hides the tooltip.' },
         { t: 'No more manual cache clearing', d: 'The entry HTML is served with no-store while hashed assets stay immutable; a small version watcher compares the entry script and reloads once when a new build is detected. Upgrades are picked up on the next visit.' },
         { t: 'Upgrade compatibility', d: 'The register table gains a deleted_at column (NULL for all existing rows, meaning not deleted). The unit table was confirmed unused before being dropped. Nothing else changes, so existing data upgrades in place.' }
+      ]
+    },
+    {
+      id: 'en-whatsnew-14114',
+      title: '94. What is new in v1.4.1.14',
+      intro: 'This release unifies the place / marker / tag suggestions into one rule: give the current module first, and search every content type once you type. Register, Moment, Memo and Todo editors now share the same endpoints. The editor fixes five caret and gutter issues: the line gutter no longer needs a scroll to appear after expanding a fold, and collapsing or opening the block menu now leaves the caret at the end of the line. Copying a code block no longer clears its wrap state, and the button turns into OK for three seconds. On the register side, the duration result is clickable and opens a detail dialog, the marker moved in front of the subject on the same line, values and durations are capped at two decimals, the More button lost its border, the three condition placeholders are gone, the mobile unit column got narrower, the mobile time fields lost their calendar icon so Clear is reachable, and the Price type is removed since Stock already covers it.',
+      items: [
+        { t: 'Place / marker / tag: isolated per module, still shareable', d: 'These three used to be either strictly filtered by type or fully mixed across types. They now follow one two-stage rule: while the field is still empty (focused but not typed in) you only get words from the current module - Register for the register form, the moment composer, and the memo / todo editors alike; as soon as you type, the type filter is dropped and every content type is searched. You are not flooded by other modules on focus, yet you can still reuse anything by typing.' },
+        { t: 'One set of suggestion endpoints', d: 'New /api/dict/places, /api/dict/markers and /api/dict/tags endpoints; all four editors use them, so the rule lives in one backend place (empty keyword filters by type, a non-empty keyword ignores type, deduplicated, 20 rows). Cross-type tag search excludes file tags, which belong to a different system and only add noise.' },
+        { t: 'Duration opens a detail dialog', d: 'In My Posts - Register the duration is now a button instead of plain text. Clicking it opens Duration info with the start time, the due time and the duration, plus a note on how it is computed. When there is no start time the baseline is the occurrence time, and the dialog shows that time rather than an empty row.' },
+        { t: 'Copying a code block keeps the wrap state', d: 'With wrap enabled, clicking Copy used to rebuild the whole code block DOM because the button label changed, which dropped the wrap / collapse classes that only live in the DOM - it looked like wrap had been turned off. The editor now ignores text mutations inside the block, so only the button label changes and wrap and collapse survive.' },
+        { t: 'Copy turns into OK', d: 'After a successful copy the label becomes OK and returns to Copy after three seconds, so you no longer have to guess whether it worked.' },
+        { t: 'No more late gutter after expanding a fold', d: 'Collapsing and expanding an h heading or a list used to leave the line gutter (line number, fold arrow, block menu) missing until you scrolled. The gutter height was measured before the new layout was written, so the first frame measured the old height. It is now measured twice after expanding, and the second pass sees the real height, so the gutter snaps into place immediately.' },
+        { t: 'Collapse and block actions put the caret at the line end', d: 'Clicking the fold arrow of an h heading or a list row, or a block action in the gutter, used to lose the caret. All three now place the caret at the end of that line, so you can keep typing where you were.' },
+        { t: 'Four paste actions moved into the block menu', d: 'Paste, Paste with source formatting, Paste as plain text and Paste as escaped text moved from the default context menu into the gutter block menu, and the default context menu is gone. When the context menu tool configuration is empty, no context menu is loaded at all - previously an empty configuration still produced a shell with just the paste rows; now the browser menu is used.' },
+        { t: 'Marker now leads the subject line', d: 'The marker chip joins the bottom metadata block on the same line as the subject, in front of it, instead of occupying its own row. Desktop no longer relies on a CSS wrap, so all layouts match.' },
+        { t: 'Values and durations cap at two decimals', d: 'Values and duration results in the register list keep at most two decimals instead of four, so 12.3456 no longer clutters the list. The detail dialog still shows four decimals when you need the exact figure.' },
+        { t: 'More button lost its border', d: 'The per-row More button in the register list is now a bare icon with a subtle hover background instead of a bordered square, so it stops competing with the actions next to it.' },
+        { t: 'Faint separators for sub-item and condition tables', d: 'The Sub-item table draws faint separators on both sides of the Nature and Value columns, and the Condition table around Judgement value, Result name and Result value - the same colour as the right border of the occurrence-time field. Easier to track columns when there are many.' },
+        { t: 'Subject and related separator aligned', d: 'The vertical line between Subject and Related was one step darker than the time field border. It now uses the same colour, so the field block reads as one rectangle.' },
+        { t: 'Condition placeholders cleared', d: 'Result name, Result value and Unit no longer carry placeholders; empty means empty instead of being filled with an example word.' },
+        { t: 'Narrower unit column on phones', d: 'The Unit column in the mobile condition table shrinks to just fit two or three characters, handing the width to Result name so longer names are not truncated with an ellipsis.' },
+        { t: 'Mobile time fields: icon removed, Clear reachable', d: 'The calendar icon in front of Occurrence / Start / Due time is hidden on phones and the text starts at the left edge. The picker width is also forced to the cell width - it ships a fixed 220px, which pushed the Clear button outside the cell and made it unclickable. The icon now sits fully inside the cell and one tap clears the value.' },
+        { t: 'Price type removed', d: 'Price is already covered by Stock, which is a balance figure; keeping a separate Price type only made people wonder which to pick. It is gone from both the form and the manage page, and there is no historical data of that type, so no mapping is needed.' },
+        { t: 'Mobile tree drawer above the toolbars', d: 'On the notes page the mobile node-tree drawer used to sit below the caret toolbar, selection toolbar, list bar, title bar and context menu, so toolbars peeked over the open drawer. The drawer and its mask are now raised above all of them.' },
+        { t: 'Upgrade notes', d: 'No new tables, columns or migrations - only three read-only suggestion endpoints and front-end interaction changes. The type enum keeps the legacy price value so old requests stay valid, while the UI no longer offers it. Overwrite the code or image; existing entries, notes, tags and links are unaffected.' }
       ]
     },
     {

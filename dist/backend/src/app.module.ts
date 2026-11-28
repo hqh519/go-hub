@@ -40,6 +40,8 @@ import { ArticleController } from './article/article.controller';
 import { ArticleService } from './article/article.service';
 // v1.4.1.4：位置字典（全站共用，/api/locations）
 import { LocationsController } from './locations/locations.controller';
+// v1.4.1.14：位置 / 标记 / 标签的跨模块候选（/api/dict/*，两段式口径收在服务端）
+import { DictionaryController } from './locations/dictionary.controller';
 
 @Module({
   imports: [InstancesModule, SharesModule],
@@ -73,6 +75,8 @@ import { LocationsController } from './locations/locations.controller';
     ArticleController,
     // v1.4.1.4：位置字典候选（/api/locations）
     LocationsController,
+    // v1.4.1.14：位置 / 标记 / 标签的跨模块候选（/api/dict/*）
+    DictionaryController,
   ],
   providers: [
     SettingsService,

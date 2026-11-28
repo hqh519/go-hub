@@ -805,7 +805,7 @@ export default {
                 { value: 'count', label: 'reg.typeCount' },
                 { value: 'duration', label: 'reg.typeDuration' },
                 { value: 'ratio', label: 'reg.typeRatio' },
-                { value: 'price', label: 'reg.typePrice' },
+                /* v1.4.1.14（需求）：移除「单价」类型（存量已能承担同一职责） */
             ],
             /* 图例设置面板：移动端默认收起，避免图表被挤到首屏之外 */
             legendOpen: true,
