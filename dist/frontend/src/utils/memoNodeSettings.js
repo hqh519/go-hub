@@ -33,6 +33,8 @@ export const DEFAULT_TYPE_ICON = {
  * 模板留空走默认图标。 */
 export const DEFAULT_NODE_SETTINGS = {
     rowHeight: 30,
+    /** v1.4.1.12（需求）：节点字号（px），默认与原来的 13px 一致 */
+    fontSize: 13,
     showLines: true,
     /** v1.4.1.1：点目录节点只展开一级（关 = 点节点直接打开这篇记事） */
     clickFolderExpand: false,
@@ -78,6 +80,11 @@ export function normalizeNodeSettings(raw) {
     const rowHeight = Number(s.rowHeight);
     return {
         rowHeight: Number.isFinite(rowHeight) && rowHeight >= 22 && rowHeight <= 64 ? Math.round(rowHeight) : DEFAULT_NODE_SETTINGS.rowHeight,
+        /* v1.4.1.12：节点字号 10 ~ 24px，缺项补默认 13 */
+        fontSize: (() => {
+            const fs = Number(s.fontSize);
+            return Number.isFinite(fs) && fs >= 10 && fs <= 24 ? Math.round(fs) : DEFAULT_NODE_SETTINGS.fontSize;
+        })(),
         showLines: typeof s.showLines === 'boolean' ? s.showLines : DEFAULT_NODE_SETTINGS.showLines,
         clickFolderExpand:
             typeof s.clickFolderExpand === 'boolean' ? s.clickFolderExpand : DEFAULT_NODE_SETTINGS.clickFolderExpand,

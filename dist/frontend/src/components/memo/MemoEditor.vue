@@ -276,25 +276,9 @@
                         v1.4.1.4（需求）：天气行【后面】增加「位置」输入框 ——
                         可手输 / 可查历史 / 可直选，数据统一进 locations 字典表
                         （与瞬间、登记共用一套位置数据），随正文一起保存。
+                        v1.4.1.12（需求）：位置从这一行挪到「标记」行的上一行，独占一整行
+                        （见编辑区末尾的 .me-loc-bar）。
                     -->
-                    <span v-if="note" class="me-loc-field">
-                        <el-autocomplete
-                            v-model="location"
-                            class="me-loc-ac"
-                            size="small"
-                            :fetch-suggestions="queryLocation"
-                            :placeholder="$t('notes.locationPlaceholder')"
-                            :trigger-on-focus="true"
-                            clearable
-                            maxlength="80"
-                            popper-class="me-loc-popper"
-                            @change="onLocationChange"
-                        >
-                            <template #prefix>
-                                <font-awesome-icon icon="location-dot" class="me-loc-icon" />
-                            </template>
-                        </el-autocomplete>
-                    </span>
                     <!--
                         v1.4.1.1（需求）：天气按钮后面加「标记」输入框，直接复刻发布瞬间页那一套
                         （可手输、可查历史、单选）。标记本体统一进 markers 表，关联走 note_markers。
@@ -423,6 +407,31 @@
                     <button type="button" @click="clearBlockFocus">{{ $t('memo.focusBlockExit') }}</button>
                 </div>
                 <div v-show="mode === 'source'" ref="sourceEl" class="me-source"></div>
+
+                <!--
+                    v1.4.1.12（需求）：位置独占一行，放在「标记」行的上一行。
+                    与标记栏同一套内边距 / 分隔线 / 底色，只是内容换成一个整行的位置输入框。
+                -->
+                <div v-if="note" class="me-loc-bar">
+                    <span class="me-loc-field">
+                        <el-autocomplete
+                            v-model="location"
+                            class="me-loc-ac"
+                            size="small"
+                            :fetch-suggestions="queryLocation"
+                            :placeholder="$t('notes.locationPlaceholder')"
+                            :trigger-on-focus="true"
+                            clearable
+                            maxlength="80"
+                            popper-class="me-loc-popper"
+                            @change="onLocationChange"
+                        >
+                            <template #prefix>
+                                <font-awesome-icon icon="location-dot" class="me-loc-icon" />
+                            </template>
+                        </el-autocomplete>
+                    </span>
+                </div>
 
                 <!--
                     v1.4.1.2（需求）：标记栏从「标签栏上一行」移到编辑区末尾行的下方，
@@ -4533,8 +4542,24 @@ export default {
         styleVars() {
             const st = this.editorConfig?.styles || {};
             const v = (x, d) => (Number.isFinite(Number(x)) && Number(x) > 0 ? Number(x) : d);
-            /* v1.4.1.9：代码块底色/边线由编辑区背景派生（暗色下不覆盖，仍走 Element 变量） */
-            const codeTint = this.editorTheme === 'dark' ? '' : tintHex(this.editorBgColor, 0.55);
+            /*
+             * v1.4.1.9：代码块底色/边线由编辑区背景派生（暗色下不覆盖，仍走 Element 变量）。
+             * v1.4.1.12（需求）：白天要同时跟 #C7EDCC（出厂画布）和 #ffffff（自定义白底）搭。
+             *   · 出厂绿画布 / 自定义白底 → 统一用中性偏冷的浅灰绿（#f4f7f4），
+             *     在绿底上是「比背景略浅一点的面板」，在白底上是「略深一点的面板」，两头都不发绿；
+             *   · 其它自定义底色 → 仍按画布色微调，但比例调高到 0.82，只留一点色相。
+             */
+            const customBg = String(this.editorConfig?.styles?.bgColor || '').trim();
+            const neutralLight = !customBg || /^#(?:f{3}|f{6}|f{8})$/i.test(customBg);
+            const codeTint = this.editorTheme === 'dark'
+                ? ''
+                : (neutralLight ? '#f4f7f4' : tintHex(this.editorBgColor, 0.82));
+            const barTint = this.editorTheme === 'dark'
+                ? ''
+                : (neutralLight ? '#e9eee9' : tintHex(this.editorBgColor, 0.7));
+            const borderTint = this.editorTheme === 'dark'
+                ? ''
+                : (neutralLight ? '#d7e0d8' : tintHex(this.editorBgColor, 0.54));
             return {
                 '--gh-h1-size': `${v(st.h1, 1.75)}em`,
                 '--gh-h2-size': `${v(st.h2, 1.45)}em`,
@@ -4544,14 +4569,14 @@ export default {
                 '--gh-h6-size': `${v(st.h6, 0.94)}em`,
                 '--gh-line-height': `${v(st.lineHeight, 1.75)}`,
                 /* v1.4.1.8（需求）：普通文本 / 代码块默认字号（px，设置页里是整数） */
-                '--gh-text-size': `${v(st.textSize, 15)}px`,
-                '--gh-code-size': `${v(st.codeSize, 13)}px`,
+                '--gh-text-size': `${v(st.textSize, 18)}px`,
+                '--gh-code-size': `${v(st.codeSize, 14)}px`,
                 /* v1.4.1（需求）：编辑区背景色；空 = 白天 #C7EDCC / 夜间跟随暗色 */
                 '--me-bg': this.editorBgColor,
                 /* v1.4.1.9（需求）：代码块浅底 / 操作栏 / 边线（同色系） */
                 '--gh-code-bg': codeTint || 'var(--el-fill-color-lighter)',
-                '--gh-code-bar-bg': (this.editorTheme === 'dark' ? '' : tintHex(this.editorBgColor, 0.34)) || 'var(--el-fill-color-light)',
-                '--gh-code-border': (this.editorTheme === 'dark' ? '' : tintHex(this.editorBgColor, 0.2)) || 'var(--el-border-color-lighter)',
+                '--gh-code-bar-bg': barTint || 'var(--el-fill-color-light)',
+                '--gh-code-border': borderTint || 'var(--el-border-color-lighter)',
             };
         },
         /**
@@ -5010,6 +5035,28 @@ export default {
         };
         document.addEventListener('pointerdown', this._annOutside, true);
         /*
+         * v1.4.1.12（需求）：鼠标拖选文本的过程中不弹「选中文本」工具菜单，
+         * 松开鼠标满 1 秒后再弹。
+         *   · pointerdown 落在编辑器内 → 记「正在拖选」，期间 onSelectionChange 只收不弹；
+         *   · pointerup → 结束拖选并重新走一次判定（选区可能已经定下来，不一定再派发
+         *     selectionUpdate），由 queueSelBubble 计时 1 秒后弹。
+         * 键盘选择 / 程序设选区不经过指针，仍然是即时弹出。
+         */
+        this._ptrDownInEditor = false;
+        this._ptrUpAt = 0;
+        this._selBubbleTimer = null;
+        this._onEditorPtrDown = (ev) => {
+            if (this.$el && this.$el.contains && this.$el.contains(ev.target)) this._ptrDownInEditor = true;
+        };
+        this._onEditorPtrUp = () => {
+            if (!this._ptrDownInEditor) return;
+            this._ptrDownInEditor = false;
+            this._ptrUpAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
+            this.$nextTick(() => this.onSelectionChange());
+        };
+        document.addEventListener('pointerdown', this._onEditorPtrDown, true);
+        document.addEventListener('pointerup', this._onEditorPtrUp, true);
+        /*
          * v1.4.1.2（Bug 修复）：盯住 <html> 的 class。
          * 全局配色模式切换（手动切白天/黑夜，或「自动」到点切夜间）只改这个类，
          * 不会触发 Vue 更新；观察它把 htmlDark 同步进响应式，编辑器背景才能实时跟着换。
@@ -5329,6 +5376,13 @@ export default {
         if (this.onTabAddEvent) window.removeEventListener('gh-tab-add', this.onTabAddEvent);
         if (this.onGlobalPointer) window.removeEventListener('pointerdown', this.onGlobalPointer, true);
         if (this._annOutside) document.removeEventListener('pointerdown', this._annOutside, true);
+        /* v1.4.1.12：解绑「拖选延迟弹菜单」的指针监听与待触发的计时器 */
+        if (this._onEditorPtrDown) document.removeEventListener('pointerdown', this._onEditorPtrDown, true);
+        if (this._onEditorPtrUp) document.removeEventListener('pointerup', this._onEditorPtrUp, true);
+        if (this._selBubbleTimer) {
+            clearTimeout(this._selBubbleTimer);
+            this._selBubbleTimer = null;
+        }
         if (this._tblHint && this._tblHint.parentElement) this._tblHint.parentElement.removeChild(this._tblHint);
         this._tblHint = null;
         clearTimeout(this._hoverTimer);
@@ -11481,6 +11535,14 @@ export default {
         /** 选中非空时在选区上方显示浮层；位置手算，不用 Tiptap 内置 BubbleMenu */
         onSelectionChange() {
             /*
+             * v1.4.1.12：选区一变就作废上一次待弹出的计时，避免「选区已经没了、
+             * 1 秒后菜单却冒出来」。
+             */
+            if (this._selBubbleTimer) {
+                clearTimeout(this._selBubbleTimer);
+                this._selBubbleTimer = null;
+            }
+            /*
              * v1.3.8（需求：点了别处批注悬浮页要消失）
              * 光标 / 选区只要变了，说明用户已经在别的位置操作，悬浮页立刻收起。
              * 点问号本身会先触发一次 selectionUpdate（收起），随后的 click 再重新弹出，
@@ -11572,7 +11634,39 @@ export default {
                 return;
             }
             this._floatScrollTop = (this.$refs.bodyEl && this.$refs.bodyEl.scrollTop) || 0;
-            this.placeSelBubble(from, to);
+            this.queueSelBubble(from, to);
+        },
+
+        /**
+         * v1.4.1.12（需求）：选中文本工具菜单的弹出时机。
+         *   · 鼠标拖选过程中（pointerdown 还没 up）→ 先收起、不弹；
+         *   · 松开鼠标后隔 1 秒再弹（期间选区又变了就重新计时）；
+         *   · 键盘选择 / 程序设置选区 → 立即弹（不受这条延迟影响）。
+         */
+        queueSelBubble(from, to) {
+            if (this._selBubbleTimer) {
+                clearTimeout(this._selBubbleTimer);
+                this._selBubbleTimer = null;
+            }
+            const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+            /* 指针还在按下，或刚抬起不到 500ms → 属于「鼠标选择」，走延迟 */
+            const byPointer = !!this._ptrDownInEditor || (now - (Number(this._ptrUpAt) || 0) < 500);
+            if (!byPointer) {
+                this.placeSelBubble(from, to);
+                return;
+            }
+            if (this.bubble.open) this.bubble.open = false;
+            this._selBubbleTimer = setTimeout(() => {
+                this._selBubbleTimer = null;
+                if (this._ptrDownInEditor) return;
+                const ed = this.editor;
+                if (!ed || this.mode !== 'wysiwyg') return;
+                const sel = ed.state.selection;
+                if (!(sel instanceof TextSelection) || sel.empty) return;
+                /* 选区在等待期间又变了：交给那一次 onSelectionChange 处理 */
+                if (sel.from !== from || sel.to !== to) return;
+                this.placeSelBubble(from, to);
+            }, 1000);
         },
     },
 };
@@ -12340,13 +12434,22 @@ export default {
 /*
  * v1.4.1.4（需求）：天气行【后面】的位置输入框 ——
  * 与元信息行同高、无边框（贴在这一行里，不额外占一行），宽度按内容自适应。
+ * v1.4.1.12（需求）：位置改为独立整行（在标记行上一行），这里改为整行铺满。
  */
+.me-loc-bar {
+    display: flex;
+    align-items: center;
+    min-height: 30px;
+    padding: 4px 16px;
+    border-top: 1px solid var(--me-divider, var(--el-border-color-lighter));
+    background: var(--me-bg, transparent);
+}
 .me-loc-field {
-    flex: 0 1 200px;
+    flex: 1 1 auto;
     display: inline-flex;
     align-items: center;
-    min-width: 120px;
-    max-width: 240px;
+    min-width: 0;
+    max-width: 100%;
 }
 .me-loc-ac {
     width: 100%;
@@ -12416,7 +12519,8 @@ export default {
     opacity: 0.6;
 }
 @media (max-width: 900px) {
-    .me-marker-bar {
+    .me-marker-bar,
+    .me-loc-bar {
         padding-left: 3px;
         padding-right: 3px;
     }

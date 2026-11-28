@@ -548,7 +548,7 @@ export default {
                 slashLines: [],
                 historyInterval: 3,
                 // v1.3.1.2：样式与吸附默认值；v1.3.7 换新出厂值
-                styles: { h1: 1.75, h2: 1.45, h3: 1.24, h4: 1.1, h5: 1, h6: 0.94, lineHeight: 1.75, textSize: 15, codeSize: 13, customCss: DEFAULT_CUSTOM_CSS },
+                styles: { h1: 1.75, h2: 1.45, h3: 1.24, h4: 1.1, h5: 1, h6: 0.94, lineHeight: 1.75, textSize: 18, codeSize: 14, customCss: DEFAULT_CUSTOM_CSS },
                 // v1.3.3.2：辅助栏吸附已移除，只剩工具栏 / 标题栏
                 sticky: JSON.parse(JSON.stringify(DEFAULT_STICKY)),
             },
@@ -562,7 +562,7 @@ export default {
                 selectionTools: '',
                 historyInterval: 3,
                 /* v1.3.1.2：标题与正文样式 */
-                styles: { h1: 1.75, h2: 1.45, h3: 1.24, h4: 1.1, h5: 1, h6: 0.94, lineHeight: 1.75, textSize: 15, codeSize: 13, customCss: DEFAULT_CUSTOM_CSS },
+                styles: { h1: 1.75, h2: 1.45, h3: 1.24, h4: 1.1, h5: 1, h6: 0.94, lineHeight: 1.75, textSize: 18, codeSize: 14, customCss: DEFAULT_CUSTOM_CSS },
                 /* v1.3.2：自定义 CSS（草稿层单独放一份，确认后才写回 styles.customCss） */
                 customCss: '',
                 /* v1.3.1.2：PC / 移动端各自的吸附开关；v1.3.7 换新出厂值 */
@@ -1262,7 +1262,7 @@ export default {
                         h6: Number(editor?.styles?.h6) || 0.94,
                         lineHeight: Number(editor?.styles?.lineHeight) || 1.75,
                         /* v1.4.1.8：普通文本 / 代码块默认字号（px） */
-                        textSize: Number(editor?.styles?.textSize) || 15,
+                        textSize: Number(editor?.styles?.textSize) || 18,
                         codeSize: Number(editor?.styles?.codeSize) || 13,
                         customCss: String(editor?.styles?.customCss || DEFAULT_CUSTOM_CSS),
                         // v1.4.1：编辑区背景色（空 = 出厂默认）
@@ -1295,7 +1295,7 @@ export default {
                     selectAudioLines: [],
                     selectFileLines: [],
                     historyInterval: 3,
-                    styles: { h1: 1.75, h2: 1.45, h3: 1.24, h4: 1.1, h5: 1, h6: 0.94, lineHeight: 1.75, textSize: 15, codeSize: 13, customCss: DEFAULT_CUSTOM_CSS },
+                    styles: { h1: 1.75, h2: 1.45, h3: 1.24, h4: 1.1, h5: 1, h6: 0.94, lineHeight: 1.75, textSize: 18, codeSize: 14, customCss: DEFAULT_CUSTOM_CSS },
                     sticky: {
                         pc: { toolbar: false, title: false },
                         m: { toolbar: false, title: false },
@@ -1345,7 +1345,7 @@ export default {
                 customCss: String(this.editorSettings.styles?.customCss || ''),
                 bgColor: String(this.editorSettings.styles?.bgColor || ''),
                 styles: JSON.parse(JSON.stringify(this.editorSettings.styles || {
-                    h1: 1.75, h2: 1.45, h3: 1.24, h4: 1.1, h5: 1, h6: 0.94, lineHeight: 1.75, textSize: 15, codeSize: 13, customCss: DEFAULT_CUSTOM_CSS,
+                    h1: 1.75, h2: 1.45, h3: 1.24, h4: 1.1, h5: 1, h6: 0.94, lineHeight: 1.75, textSize: 18, codeSize: 14, customCss: DEFAULT_CUSTOM_CSS,
                 })),
                 // 深拷贝：弹窗里改开关不能立刻影响编辑器，点「确定」才生效
                 sticky: JSON.parse(JSON.stringify(this.editorSettings.sticky || DEFAULT_STICKY)),
@@ -1435,7 +1435,7 @@ export default {
                 hardBreakOnEnter: !!this.settingsDraft.hardBreakOnEnter,
                 styles: {
                     ...JSON.parse(JSON.stringify(this.settingsDraft.styles || {
-                        h1: 1.75, h2: 1.45, h3: 1.24, h4: 1.1, h5: 1, h6: 0.94, lineHeight: 1.75, textSize: 15, codeSize: 13, customCss: '',
+                        h1: 1.75, h2: 1.45, h3: 1.24, h4: 1.1, h5: 1, h6: 0.94, lineHeight: 1.75, textSize: 18, codeSize: 14, customCss: '',
                     })),
                     // v1.3.2：CSS 在草稿里是顶层字段，落库要挂回 styles 下
                     customCss: String(this.settingsDraft.customCss || ''),

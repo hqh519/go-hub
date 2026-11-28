@@ -160,6 +160,7 @@ let RegController = class RegController {
             compare: q.compare || '',
             axisX: q.axisX || '',
             axisY: q.axisY || '',
+            durUnit: q.durUnit || '',
             legends: q.legends || '',
         });
     }

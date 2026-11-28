@@ -511,6 +511,50 @@ async function main() {
       }
     }
 
+    // ------------------------------------------------------------
+    // 规则 5（v1.4.1.12）：reg_trackers.durationUnit（时长单位）
+    //   v1.4.1.12 起「时长」的换算单位从 unit（时 / 天）拆成独立字段
+    //   durationUnit（时 / 分 / 秒 / 天 / 月 / 年）。
+    //   db push 会给新列补默认值「时」—— 老库里 unit = 天 的时长条目
+    //   如果被直接改成「时」，历史数值会瞬间放大 24 倍。
+    //   所以先自己建列（默认空串），按老 unit 回填（时/小时/h → 时，其余 → 天），
+    //   非时长条目统一补「时」；之后再让 db push 只改列默认值，不会动已填数据。
+    //   幂等：只补空值，用户后来手动选过的单位不会被覆盖。
+    // ------------------------------------------------------------
+    if ((await tableExists('reg_trackers')) && (await columnExists('reg_trackers', 'valueType'))) {
+      if (!(await columnExists('reg_trackers', 'durationUnit'))) {
+        log('reg_trackers：缺少 durationUnit 列，先建列');
+        if (!CHECK_ONLY) {
+          await prisma.$executeRawUnsafe(
+            `ALTER TABLE reg_trackers ADD COLUMN IF NOT EXISTS "durationUnit" text NOT NULL DEFAULT ''`,
+          );
+        }
+      }
+      const hasDur = await columnExists('reg_trackers', 'durationUnit');
+      if (hasDur && !CHECK_ONLY) {
+        const raw = String(
+          (await q(
+            `SELECT count(*)::int AS c FROM reg_trackers
+              WHERE "durationUnit" IS NULL OR "durationUnit" = ''`,
+          ))[0].c || 0,
+        );
+        const filled = await prisma.$executeRawUnsafe(
+          `UPDATE reg_trackers
+              SET "durationUnit" = CASE
+                WHEN "valueType" <> 'duration' THEN '时'
+                WHEN lower(coalesce(unit, '')) IN ('时', '小时', 'h', 'hour', 'hours') THEN '时'
+                ELSE '天'
+              END
+            WHERE "durationUnit" IS NULL OR "durationUnit" = ''`,
+        );
+        log(`reg_trackers.durationUnit：待回填 ${raw} 条，已回填 ${filled} 条`);
+      } else if (!hasDur) {
+        log('reg_trackers.durationUnit：列尚未创建（--check 模式，跳过回填）');
+      }
+    } else {
+      log('reg_trackers：表不存在（首次安装，跳过时长单位）');
+    }
+
     log(CHECK_ONLY ? '检查完成（未修改任何数据）' : '兼容处理完成');
   } catch (e) {
     log(`兼容处理异常（已忽略，继续执行 db push）：${e && e.message ? String(e.message).split('\n')[0] : e}`);

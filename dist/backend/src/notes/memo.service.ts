@@ -104,6 +104,8 @@ const ROOT_DOC_TYPE: Record<string, MemoNodeType> = {
  */
 const DEFAULT_NODE_SETTINGS = {
   rowHeight: 30,
+  /** v1.4.1.12（需求）：节点字号（节点名称的字号，px）—— 与树里原来的 13px 一致 */
+  fontSize: 13,
   showLines: true,
   /** v1.4.1.1：点目录节点只展开一级（关 = 点节点直接打开这篇记事） */
   clickFolderExpand: false,
@@ -844,6 +846,7 @@ export class MemoService {
     }
     return {
       rowHeight: Math.min(64, Math.max(22, asInt(saved.rowHeight, def.rowHeight))),
+      fontSize: Math.min(24, Math.max(10, asInt(saved.fontSize, def.fontSize))),
       showLines: typeof saved.showLines === 'boolean' ? saved.showLines : def.showLines,
       clickFolderExpand: typeof saved.clickFolderExpand === 'boolean' ? saved.clickFolderExpand : def.clickFolderExpand,
       folderIcon: typeof saved.folderIcon === 'string' ? saved.folderIcon.slice(0, 60) : def.folderIcon,
@@ -857,6 +860,7 @@ export class MemoService {
     const src = (input || {}) as Record<string, unknown>;
     const next = {
       rowHeight: Math.min(64, Math.max(22, asInt(src.rowHeight, cur.rowHeight))),
+      fontSize: Math.min(24, Math.max(10, asInt(src.fontSize, cur.fontSize))),
       showLines: typeof src.showLines === 'boolean' ? src.showLines : cur.showLines,
       clickFolderExpand: typeof src.clickFolderExpand === 'boolean' ? src.clickFolderExpand : cur.clickFolderExpand,
       folderIcon: typeof src.folderIcon === 'string' ? String(src.folderIcon).slice(0, 60) : cur.folderIcon,

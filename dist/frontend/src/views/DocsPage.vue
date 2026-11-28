@@ -1118,6 +1118,33 @@ const ZH = {
       ]
     },
     {
+      id: 'whatsnew-14112',
+      title: '九十二、v1.4.1.12 更新要点',
+      intro: '这一版把登记表单里的六项基础字段（条目、类型、单位、分母、描述、条件判断）彻底收口到条目表：只要条目上那一项还是空的，就能在提交页里填，非空才锁到「编辑条目」里改。新增「时长单位」（时/分/秒/天/月/年），时长统计、列表与图表全部按这个单位换算。条件判断多了「结果值」和「单位」，列表直接显示成「奖励5元」。记事侧补上节点字号，节点菜单重排并修好了手机上长按菜单一闪就消失的问题；编辑器拖选文本时不再弹工具条，默认字号调成 18 / 14。',
+      items: [
+        { t: '六项字段统一由条目决定', d: '条目、类型、单位、分母、描述、条件判断本来就都存在条目表里，问题出在写入时机：以前只有首次创建条目时才会把表单里的这几项写进去，老条目再选到就整段跳过。现在改成逐项「空的才补写」：条目上那一项为空，提交页就能填、填了就存进去；那一项已经有值，就只能在「编辑条目」里改。' },
+        { t: '描述与条件判断改成「空即可填」', d: '以前描述和条件判断是「只有首次创建条目时能设」，选到已有条目就整片变灰。现在按「条目上是否为空」判断：空着就还能在提交页写，写过一次就锁上，避免同一条目下不同登记各写一套。' },
+        { t: '新增「时长单位」', d: '可选「时 / 分 / 秒 / 天 / 月 / 年」，默认「时」，位置在「截止时间」后面。它和业务单位（例如「分/次」里的「分」）是两件事，所以单独一列存；一旦条目定了这个单位，之后这个条目下所有登记都按它换算，提交页里跟着条目锁定，需要改就到「编辑条目」。' },
+        { t: '时长口径一处算、处处一致', d: '统计卡片、趋势图纵轴、分布图、派生指标（均值 / 间隔 / 速度 / 单价）和同比全部走同一个换算函数，不会再出现「卡片显示 90、图表显示 3.75」这种对不上的情况。' },
+        { t: '「登记数值」改称「主数值」，「子清单组」改称「子项数值」', d: '说法跟着列的语义走，界面上所有出现这两个名字的地方（含提示文案、明细弹窗）都一并改了。' },
+        { t: '条件判断多了「结果值」和「单位」', d: '结果名后面新增两列，同一行填写。结果值支持正负与最多 4 位小数，判断值同样是这个规则。「我的发布 → 登记」里直接拼成「结果名+结果值+单位」，例如「奖励5元」；只填了结果名就只显示结果名，结果名没填就整项不显示。手机上把「条件」列收窄到刚好放下选项值，「单位」列也短一截。' },
+        { t: '列表时间后面显示类型', d: '「我的发布 → 登记」的每条记录，时间后面直接标出流水 / 存量 / 计数 / 时长 / 比值 / 单价，不用点进去才知道是哪种口径。' },
+        { t: '有截止时间就显示时长', d: '列表里数值后面按「数值 | 时长 条件判断」排，例如「87 分/次 | 90 分钟 良好」。时长 = 截止 − 起始，没有起始就用发生时间，再没有就用登记时间；类型本身是「时长」的记录只算时长，不再单独显示数值项。' },
+        { t: '数据源多了「时长」', d: '「统计源配置 → 数据源」在「份量」后面新增「时长」，选中后会再多出一个时长单位选择框（默认「时」）。这时统计卡片、趋势图纵轴、分布图全部换成按时长和所选单位显示，单价这类只对金额有意义的派生卡片会自动隐藏。' },
+        { t: '表单与列表都不再显示标题', d: '登记表单和「我的发布 → 登记」列表里都不再出现标题，历史数据仍保留在库里，只是不再展示与编辑。' },
+        { t: '「添加子项」「添加判断」挪到列表末尾', d: '两个按钮从标题右侧移到列表最后一行的下一行并水平居中，条目多的时候不用再往上找。' },
+        { t: '手机上四组字段两两成行', d: '类型+性质、主数值+份量、单位+分母、发生对象+关联对象各占一行；时间块在手机上两行两列（发生时间+起始时间 / 截止时间+时长单位），桌面端四个排一行。' },
+        { t: '编辑条目里的两处顺序', d: '「描述」紧跟「条目」，「时长单位」排在「分母」后面，改条目时按提交页的顺序看下来即可。' },
+        { t: '版本号映射补上添加登记', d: '网页设置里的 {pagename} 新增 /reg/new → 「添加登记」，编辑页命中 /reg/edit/ 时显示「编辑登记」。' },
+        { t: '节点设置新增「节点字号」', d: '在「节点行高」下面加了一行，可设 10~24，默认 13；打开时显示的就是当前字号，改完节点树立即生效。' },
+        { t: '节点菜单重排并修好手机端闪退', d: '「编辑节点」放到「在新标签页打开」下面；「新建子级」下面新增「聚焦节点」「查看子级」（有子级时才出现）。手机上长按弹出的菜单以前会立刻消失 —— 原因是同一次手势的尾巴（浏览器补发的点击、安卓的 contextmenu）落在了刚铺上的遮罩上；现在弹出后极短时间内忽略这类关闭请求，只有点菜单以外或滚动页面才关。' },
+        { t: '编辑区「位置」独占一行', d: '记事与待办的编辑区里，位置从原来那一行拆出来，单独占一整行，就排在「标记」的上一行。' },
+        { t: '拖选文本时不再弹工具条', d: '鼠标拖选过程中工具条不再跟着跳，松开鼠标 1 秒后才出现；键盘选择（Shift+方向键）仍然即时弹出。' },
+        { t: '默认字号与代码块底色', d: '编辑器设置里「普通文本默认字号」默认改成 18、「代码块默认字号」默认改成 14。白天模式的代码块底色换成与护眼绿、纯白都能协调的浅绿，自定义底色时按主色调和。' },
+        { t: '升级兼容', d: '条目表新增时长单位一列，升级时按老数据原来的单位回填（老「天」口径仍是「天」，不会被改成「时」而把数值放大 24 倍），口径与升级前一致；币种列与标题列保留不删。' }
+      ]
+    },
+    {
       id: 'whatsnew-14111',
       title: '九十一、v1.4.1.11 更新要点',
       intro: '这一版把登记的条件判断彻底收回到条目上：登记表里遗留的旧快照全部清空，判定只认条目上的规则，升级时自动归并与清理，不需要手动处理。登记卡片的信息重新排了行 —— 标记跟到条目下一行，发生对象 / 关联对象移到标签上一行，手机上位置换到时间下一行。登记表单则去掉两处多余的占位与空提示，份量栏收窄，条件判断默认用「大于等于」。',
@@ -2864,6 +2891,33 @@ const EN = {
         { t: 'Zero line and mobile tooltip', d: 'The value-0 grid line becomes a dashed line with theme-aware colour (light grey in dark mode so it does not disappear). Tapping outside the chart on a phone hides the tooltip.' },
         { t: 'No more manual cache clearing', d: 'The entry HTML is served with no-store while hashed assets stay immutable; a small version watcher compares the entry script and reloads once when a new build is detected. Upgrades are picked up on the next visit.' },
         { t: 'Upgrade compatibility', d: 'The register table gains a deleted_at column (NULL for all existing rows, meaning not deleted). The unit table was confirmed unused before being dropped. Nothing else changes, so existing data upgrades in place.' }
+      ]
+    },
+    {
+      id: 'en-whatsnew-14112',
+      title: '92. What is new in v1.4.1.12',
+      intro: 'This release turns the six core register fields (item, type, unit, denominator, description, conditions) into a single source of truth on the item record: as long as a field is still empty on the item it can be filled in on the submit page, and once it has a value it is locked to Edit item. A new Duration unit (hour / minute / second / day / month / year) drives duration totals in lists, cards and charts. Conditions gained a result value and a unit, rendered as "reward5CNY" style text. Notes gained a node font size, a reordered node menu, and a fix for the mobile long-press menu vanishing instantly. The editor no longer pops the text toolbar while dragging a selection, and defaults are now 18 / 14.',
+      items: [
+        { t: 'Six fields now decided by the item', d: 'Item, type, unit, denominator, description and conditions were always stored on the item record - the problem was when they were written: previously only on first creation, so an existing item never picked up what you typed. Now each field is filled only when empty: empty on the item means you can set it on the submit page, already set means it is edited in Edit item.' },
+        { t: 'Description and conditions: empty means editable', d: 'These two used to be first-creation-only. They now follow the same rule as the other fields, so a brand new item can still be described on the submit page while a configured one stays locked, keeping one rule set per item.' },
+        { t: 'Duration unit', d: 'Hour / minute / second / day / month / year, default hour, placed after the due time. It is separate from the business unit (the "min" in "min/time"), so it lives in its own column. Once set on the item it applies to every entry of that item and is locked on the submit page; change it in Edit item.' },
+        { t: 'One duration calculation everywhere', d: 'Cards, trend axis, distribution charts, derived metrics (average, interval, speed, unit price) and year-on-year all share a single conversion function, so a card can no longer read 90 while the chart reads 3.75.' },
+        { t: '"Register value" is now "Main value", "sub-list group" is now "Sub-item values"', d: 'Names now match what the columns mean, including hint texts and the breakdown dialog.' },
+        { t: 'Conditions gained a result value and unit', d: 'Two new columns next to the result name, on the same row. Values accept a sign and up to four decimals, for both the threshold and the result. My Posts - Register now renders name + value + unit, e.g. "reward5CNY"; only a name shows just the name, and an empty name hides the whole item. On phones the condition column shrinks to just fit the option and the unit column is narrower.' },
+        { t: 'Type shown after the time', d: 'Each entry in My Posts - Register now shows flow / stock / count / duration / ratio / price right after the timestamp.' },
+        { t: 'Duration shown when a due time exists', d: 'Rendered as "value | duration verdict", e.g. "87 min/time | 90 minutes good". Duration is due minus start, falling back to occurred time and then created time. Duration-type entries only show the duration, since their value is the duration.' },
+        { t: 'Duration as a data source', d: 'Statistics source configuration gained Duration next to Quantity; selecting it reveals a duration unit picker (default hour). Cards, trend axis and distribution charts all switch to duration, and money-only derived cards such as unit price hide themselves.' },
+        { t: 'Titles hidden in form and list', d: 'The register form and My Posts - Register no longer show a title. Existing titles stay in the database, they are just not displayed or edited.' },
+        { t: 'Add buttons moved below the list', d: 'Add sub-item and Add condition moved from the header to a centered row under the last item.' },
+        { t: 'Phone layout pairs the fields', d: 'Type + nature, main value + quantity, unit + denominator and subject + related each share a row; the four time fields form a 2x2 grid on phones and a single row on desktop.' },
+        { t: 'Field order in Edit item', d: 'Description now follows the item name and the duration unit sits after the denominator, matching the submit page order.' },
+        { t: 'Page title for the new register page', d: 'The page-name map now covers /reg/new as "Add register" and /reg/edit/ as "Edit register".' },
+        { t: 'Node font size', d: 'A new row under node line height, 10 to 24, default 13, showing the current size when opened and applied to the tree immediately.' },
+        { t: 'Node menu reordered, mobile menu fixed', d: 'Edit node moved below Open in new tab, and Focus node / View children were added below New child (only when the node has children). On phones the long-press menu used to vanish instantly because the tail of the same gesture (the synthesized click, Android contextmenu) landed on the freshly inserted mask; such close requests are now ignored for a short window, and the menu closes only on an outside tap or when the page scrolls.' },
+        { t: 'Location on its own row', d: 'In note and todo editors the location field moved out of the meta row and now occupies a full row directly above the marker bar.' },
+        { t: 'No toolbar while dragging a selection', d: 'The text toolbar no longer jumps around during a drag; it appears one second after the mouse is released. Keyboard selection still shows it immediately.' },
+        { t: 'Default font sizes and code block colour', d: 'Default body text is now 18 and code blocks 14. In light mode the code block background is a soft green that sits well on both the pale green and pure white page backgrounds, and follows the accent colour for custom themes.' },
+        { t: 'Upgrade notes', d: 'The item table gained a duration unit column, backfilled from the previous unit so day-based data stays day-based instead of being multiplied by 24. Currency and title columns are kept.' }
       ]
     },
     {

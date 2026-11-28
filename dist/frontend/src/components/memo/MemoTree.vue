@@ -69,7 +69,7 @@
         <div
             class="mt-tree"
             :class="{ 'show-lines': settings.showLines }"
-            :style="{ '--mt-row-h': settings.rowHeight + 'px' }"
+            :style="{ '--mt-row-h': settings.rowHeight + 'px', '--mt-font-size': settings.fontSize + 'px' }"
         >
             <el-tree
                 :key="treeKey"
@@ -175,6 +175,12 @@
                 <el-input-number v-model="settingsDraft.rowHeight" :min="22" :max="64" :step="2" controls-position="right" size="small" />
                 <span class="mts-unit">px</span>
             </div>
+            <!-- v1.4.1.12（需求）：节点字号 —— 控制节点名称的字号，默认显示当前字号 -->
+            <div class="mts-row">
+                <label class="mts-label">{{ $t('memo.nodeFontSize') }}</label>
+                <el-input-number v-model="settingsDraft.fontSize" :min="10" :max="24" :step="1" controls-position="right" size="small" />
+                <span class="mts-unit">px</span>
+            </div>
             <div class="mts-row">
                 <label class="mts-label">{{ $t('memo.nodeShowLines') }}</label>
                 <el-switch v-model="settingsDraft.showLines" size="small" />
@@ -259,9 +265,21 @@
         <!--
             v1.4.1.7（需求）：节点右键 / 长按菜单。
             桌面端右键、移动端长按同一个节点都会弹这里；遮罩点一下即收。
+            v1.4.1.12（需求）：移动端长按弹出的菜单会立马消失 —— 原因是同一次长按手势的
+            尾巴（安卓 ~500ms 的 contextmenu、手指抬起后合成的 click）会落在刚铺上的遮罩上，
+            等于自己把自己关掉。所以遮罩的关闭统一走 onCtxMaskClick，弹出后极短时间内
+            一律忽略；滚动页面也算关闭（见 onCtxMaskWheel / onGlobalScrollClose）。
         -->
         <teleport to="body">
-            <div v-if="ctxMenu.open" class="mt-ctx-mask" @click="closeCtxMenu" @contextmenu.prevent="closeCtxMenu"></div>
+            <div
+                v-if="ctxMenu.open"
+                class="mt-ctx-mask"
+                @click="onCtxMaskClick"
+                @contextmenu.prevent="onCtxMaskClick"
+                @wheel.passive="onCtxMaskWheel"
+                @touchstart.passive="onCtxMaskTouchStart"
+                @touchmove.passive="onCtxMaskTouchMove"
+            ></div>
             <div
                 v-if="ctxMenu.open"
                 class="mt-ctx"
@@ -269,17 +287,29 @@
                 @contextmenu.prevent
             >
                 <div class="mt-ctx-title">{{ ctxMenu.title || $t('memo.untitled') }}</div>
-                <button type="button" class="mt-ctx-item" @click="ctxAction('open')">
-                    <font-awesome-icon icon="pen-to-square" />
-                    <span>{{ $t('memo.editNode') }}</span>
-                </button>
+                <!--
+                    v1.4.1.12（需求）：顺序调整为
+                    在新标签页打开 → 编辑节点 → 新建节点 → 聚焦节点 → 查看子级 → 重命名 → 删除。
+                -->
                 <button type="button" class="mt-ctx-item" @click="ctxAction('newtab')">
                     <font-awesome-icon icon="arrow-up-right-from-square" />
                     <span>{{ $t('memo.openInNewTab') }}</span>
                 </button>
+                <button type="button" class="mt-ctx-item" @click="ctxAction('open')">
+                    <font-awesome-icon icon="pen-to-square" />
+                    <span>{{ $t('memo.editNode') }}</span>
+                </button>
                 <button type="button" class="mt-ctx-item" @click="ctxAction('child')">
                     <font-awesome-icon icon="plus" />
                     <span>{{ $t('memo.newChildNote') }}</span>
+                </button>
+                <button v-if="ctxMenu.hasChildren" type="button" class="mt-ctx-item" @click="ctxAction('focus')">
+                    <font-awesome-icon icon="crosshairs" />
+                    <span>{{ $t('memo.focusNode') }}</span>
+                </button>
+                <button v-if="ctxMenu.hasChildren" type="button" class="mt-ctx-item" @click="ctxAction('view')">
+                    <font-awesome-icon icon="list" />
+                    <span>{{ $t('memo.viewNode') }}</span>
                 </button>
                 <button type="button" class="mt-ctx-item" :disabled="ctxMenu.isSystem" @click="ctxAction('rename')">
                     <font-awesome-icon icon="i-cursor" />
@@ -336,7 +366,7 @@ export default {
             focusId: '',
             focusTitle: '',
             /** v1.4.1.7（需求）：节点右键 / 长按菜单 */
-            ctxMenu: { open: false, x: 0, y: 0, id: '', title: '', isSystem: false },
+            ctxMenu: { open: false, x: 0, y: 0, id: '', title: '', isSystem: false, hasChildren: false },
             /** 桌面端「更多菜单」鼠标移上去就展开（移动端保持点击） */
             isDesktop: true,
             moveVisible: false,
@@ -419,6 +449,7 @@ export default {
     },
     beforeUnmount() {
         window.removeEventListener('resize', this.syncDesktop);
+        document.removeEventListener('scroll', this.onGlobalScrollClose, true);
         this.clearLongPress();
     },
     methods: {
@@ -689,10 +720,63 @@ export default {
                 id: String(data.id),
                 title: String(data.title || ''),
                 isSystem: !!data.isSystem,
+                /* v1.4.1.12：有子级才显示「聚焦节点 / 查看子级」 */
+                hasChildren: this.hasChildren(data),
             };
+            /*
+             * v1.4.1.12：记下弹出时刻，并挂一个全捕获的滚动监听。
+             * 同一手势尾巴上的 click / contextmenu 会打到遮罩，用 _ctxOpenedAt 把这段
+             * 时间窗挡掉；页面一滚动就收菜单（捕获阶段才能收到内部滚动容器的 scroll）。
+             */
+            this._ctxOpenedAt = Date.now();
+            this._ctxTouchY = null;
+            document.addEventListener('scroll', this.onGlobalScrollClose, true);
+        },
+        /** 菜单弹出后是否已经过了「同一次手势」的时间窗 */
+        ctxSettled() {
+            return Date.now() - (this._ctxOpenedAt || 0) > 600;
+        },
+        /**
+         * v1.4.1.12（需求）：遮罩上的点击才关菜单。
+         * 刚弹出 600ms 内收到的 click / contextmenu 属于长按手势本身（安卓长按会在
+         * ~500ms 触发 contextmenu，手指抬起还会补一次 click），必须忽略，
+         * 否则菜单一出现就被自己关掉。
+         */
+        onCtxMaskClick() {
+            if (!this.ctxSettled()) return;
+            this.closeCtxMenu();
+        },
+        /** 鼠标滚轮滚页面 = 关菜单 */
+        onCtxMaskWheel() {
+            if (!this.ctxSettled()) return;
+            this.closeCtxMenu();
+        },
+        onCtxMaskTouchStart(event) {
+            const t = event?.touches && event.touches[0];
+            this._ctxTouchY = t ? t.clientY : null;
+        },
+        /** 手指在遮罩上拖动超过 10px 视为滚动页面，收菜单 */
+        onCtxMaskTouchMove(event) {
+            if (!this.ctxSettled()) return;
+            const t = event?.touches && event.touches[0];
+            if (!t) return;
+            if (this._ctxTouchY == null) {
+                this._ctxTouchY = t.clientY;
+                return;
+            }
+            if (Math.abs(t.clientY - this._ctxTouchY) > 10) this.closeCtxMenu();
+        },
+        /** 页面（含任意内部滚动容器）一滚动就收菜单 */
+        onGlobalScrollClose() {
+            if (!this.ctxMenu.open || !this.ctxSettled()) return;
+            this.closeCtxMenu();
         },
         closeCtxMenu() {
             if (this.ctxMenu.open) this.ctxMenu = { ...this.ctxMenu, open: false };
+            document.removeEventListener('scroll', this.onGlobalScrollClose, true);
+            this._ctxTouchY = null;
+            /* 菜单收起来后把「吃掉下一次点击」的开关放掉，避免下次点节点没反应 */
+            this._lpFired = false;
         },
         /** 移动端长按（500ms）弹菜单；手指一动就取消，不影响滚动 / 拖拽 */
         onNodeTouchStart(event, data) {
@@ -725,6 +809,9 @@ export default {
             if (action === 'open') return this.$emit('select', id);
             if (action === 'newtab') return this.openInNewTab(id);
             if (action === 'child') return this.$emit('create-child', { id, docType: data?.docType || '' });
+            /* v1.4.1.12（需求）：右键 / 长按菜单补「聚焦节点」「查看子级」 */
+            if (action === 'focus') return this.focusNode(data);
+            if (action === 'view') return this.$emit('view-node', { id, title: data?.title || '' });
             if (action === 'rename') return this.doRename(data);
             if (action === 'delete') return this.doDelete(data);
         },
@@ -903,6 +990,8 @@ export default {
             for (const d of DOC_TYPES) typeIcons[d.key] = (s.typeIcons && s.typeIcons[d.key]) || this.DEFAULT_PICK;
             this.settingsDraft = {
                 rowHeight: s.rowHeight,
+                /* v1.4.1.12：字号回填当前值（归一后一定有数） */
+                fontSize: s.fontSize,
                 showLines: s.showLines,
                 /* v1.4.1.2（Bug 修复）：这一项之前漏在草稿之外，开关拨了也存不进去 */
                 clickFolderExpand: !!s.clickFolderExpand,
@@ -922,6 +1011,8 @@ export default {
                 }
                 const saved = await apiSaveNodeSettings({
                     rowHeight: d.rowHeight,
+                    /* v1.4.1.12：节点字号随这一批设置一起提交 */
+                    fontSize: d.fontSize,
                     showLines: d.showLines,
                     /* v1.4.1.2：点击目录节点是否展开子级，随这一批设置一起提交 */
                     clickFolderExpand: !!d.clickFolderExpand,
@@ -1107,7 +1198,12 @@ export default {
     width: 100%;
     min-width: 0;
     padding-right: 2px;
-    font-size: 13px;
+    /* v1.4.1.12（需求）：节点名称字号可调（设置里默认 13px） */
+    font-size: var(--mt-font-size, 13px);
+    /* v1.4.1.12（需求）：长按要弹自己的菜单，别让系统去弹文字选择 / 放大镜 / 复制 */
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
 }
 .mt-node-main {
     display: inline-flex;

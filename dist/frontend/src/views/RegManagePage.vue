@@ -184,10 +184,19 @@
                 </div>
                 <div class="reg-f-item">
                     <span class="reg-f-label">{{ $t('reg.axisYTitle') }}</span>
-                    <el-radio-group v-model="axisY" size="small" @change="loadStats">
+                    <el-radio-group v-model="axisY" size="small" @change="onAxisYChange">
                         <el-radio-button label="value">{{ $t('reg.axisYValue') }}</el-radio-button>
                         <el-radio-button label="quantity">{{ $t('reg.axisYQuantity') }}</el-radio-button>
+                        <!-- v1.4.1.12（需求）：数据源加「时长」，选中后按时长与所选单位统计 -->
+                        <el-radio-button label="duration">{{ $t('reg.axisYDuration') }}</el-radio-button>
                     </el-radio-group>
+                </div>
+                <!-- v1.4.1.12（需求）：数据源 = 时长时，后面继续加载时长单位选择框 -->
+                <div v-if="axisY === 'duration'" class="reg-f-item">
+                    <span class="reg-f-label">{{ $t('reg.fieldDurationUnit') }}</span>
+                    <el-select v-model="durUnit" size="small" class="reg-f-durunit" @change="loadStats">
+                        <el-option v-for="u in durUnits" :key="`sdu-${u.value}`" :label="$t(u.label)" :value="u.value" />
+                    </el-select>
                 </div>
                 <div class="reg-f-item is-grow">
                     <span class="reg-f-label">{{ $t('reg.axisTitle') }}</span>
@@ -236,8 +245,8 @@
                         <span class="reg-card-label">{{ $t('reg.statAvg') }}</span>
                         <span class="reg-card-value">{{ fmt(stats.avg) }}<em>{{ metricUnit }}</em></span>
                     </div>
-                    <!-- v1.3.5.9：单价卡片挪到「平均」后面 -->
-                    <div class="reg-card">
+                    <!-- v1.3.5.9：单价卡片挪到「平均」后面；v1.4.1.12：时长口径下单价没有意义，不显示 -->
+                    <div v-if="!isDurationMode" class="reg-card">
                         <span class="reg-card-label">{{ $t('reg.deriveUnitPrice') }}</span>
                         <span class="reg-card-value is-small">
                             {{ !stats.derive || stats.derive.unitPrice === null ? '—' : fmt(stats.derive.unitPrice) }}
@@ -568,34 +577,7 @@
                     <span>{{ $t('reg.itemName') }}</span>
                     <el-input v-model="itemForm.name" size="small" maxlength="80" />
                 </div>
-                <div class="reg-item-field">
-                    <span>{{ $t('reg.fieldType') }}</span>
-                    <el-select v-model="itemForm.valueType" size="small" class="reg-full">
-                        <el-option v-for="t in valueTypes" :key="t.value" :label="$t(t.label)" :value="t.value" />
-                    </el-select>
-                </div>
-                <div class="reg-item-field">
-                    <span>{{ $t('reg.fieldUnit') }}</span>
-                    <!--
-                        v1.4.1.8（需求）：类型 = 时长时，单位也只能在「时」「天」里选，
-                        与登记表单里的时长口径一致（选「时」按小时算、选「天」按天算）。
-                    -->
-                    <el-select
-                        v-if="itemForm.valueType === 'duration'"
-                        v-model="itemForm.unit"
-                        size="small"
-                        class="reg-full"
-                    >
-                        <el-option :label="$t('reg.durHour')" value="时" />
-                        <el-option :label="$t('reg.durDay')" value="天" />
-                    </el-select>
-                    <el-input v-else v-model="itemForm.unit" size="small" maxlength="24" />
-                </div>
-                <div class="reg-item-field">
-                    <span>{{ $t('reg.fieldPortion') }}</span>
-                    <el-input v-model="itemForm.portion" size="small" maxlength="32" :placeholder="$t('reg.fieldPortionPh')" />
-                </div>
-                <!-- v1.4.1.2（需求）：条目描述，和名称 / 类型 / 单位 / 分母一起在这里编辑 -->
+                <!-- v1.4.1.12（需求）：描述放到「条目」的后面 -->
                 <div class="reg-item-field">
                     <span>{{ $t('reg.fieldDesc') }}</span>
                     <el-input
@@ -605,6 +587,28 @@
                         maxlength="500"
                         :autosize="{ minRows: 3, maxRows: 5 }"
                     />
+                </div>
+                <div class="reg-item-field">
+                    <span>{{ $t('reg.fieldType') }}</span>
+                    <el-select v-model="itemForm.valueType" size="small" class="reg-full">
+                        <el-option v-for="t in valueTypes" :key="t.value" :label="$t(t.label)" :value="t.value" />
+                    </el-select>
+                </div>
+                <div class="reg-item-field">
+                    <span>{{ $t('reg.fieldUnit') }}</span>
+                    <!-- v1.4.1.12：时间口径改由「时长单位」承担，这里恢复成普通单位输入 -->
+                    <el-input v-model="itemForm.unit" size="small" maxlength="24" />
+                </div>
+                <div class="reg-item-field">
+                    <span>{{ $t('reg.fieldPortion') }}</span>
+                    <el-input v-model="itemForm.portion" size="small" maxlength="32" :placeholder="$t('reg.fieldPortionPh')" />
+                </div>
+                <!-- v1.4.1.12（需求）：时长单位放到「分母」的后面 -->
+                <div class="reg-item-field">
+                    <span>{{ $t('reg.fieldDurationUnit') }}</span>
+                    <el-select v-model="itemForm.durationUnit" size="small" class="reg-full">
+                        <el-option v-for="u in durUnits" :key="`idu-${u.value}`" :label="$t(u.label)" :value="u.value" />
+                    </el-select>
                 </div>
 
                 <!--
@@ -627,6 +631,21 @@
                             </el-select>
                             <el-input v-model="c.value" size="small" inputmode="decimal" @keydown.enter.prevent />
                             <el-input v-model="c.result" size="small" maxlength="40" :placeholder="$t('reg.condResultPh')" @keydown.enter.prevent />
+                            <!-- v1.4.1.12（需求）：结果值 / 单位，与登记表单里的条件行一致 -->
+                            <el-input
+                                v-model="c.resultValue"
+                                size="small"
+                                inputmode="decimal"
+                                :placeholder="$t('reg.condResultValuePh')"
+                                @keydown.enter.prevent
+                            />
+                            <el-input
+                                v-model="c.resultUnit"
+                                size="small"
+                                maxlength="8"
+                                :placeholder="$t('reg.condResultUnitPh')"
+                                @keydown.enter.prevent
+                            />
                             <button type="button" class="reg-cond-del" :title="$t('common.delete')" @click="removeItemCondition(ci)">
                                 <font-awesome-icon icon="times" />
                             </button>
@@ -729,6 +748,16 @@ export default {
             /* 轴与图例 */
             axisX: 'occurredAt',
             axisY: 'value',
+            /* v1.4.1.12（需求）：数据源 = 时长时选定的时长单位（默认「时」） */
+            durUnit: '时',
+            durUnits: [
+                { value: '时', label: 'reg.durUnitHour' },
+                { value: '分', label: 'reg.durUnitMinute' },
+                { value: '秒', label: 'reg.durUnitSecond' },
+                { value: '天', label: 'reg.durUnitDay' },
+                { value: '月', label: 'reg.durUnitMonth' },
+                { value: '年', label: 'reg.durUnitYear' },
+            ],
             axisOptions: [
                 { value: 'occurredAt', label: 'reg.axisOccurred' },
                 { value: 'startAt', label: 'reg.axisStart' },
@@ -763,7 +792,7 @@ export default {
             /* 条目管理 */
             itemEditVisible: false,
             itemSaving: false,
-            itemForm: { id: '', name: '', valueType: 'flow', unit: '', portion: '', desc: '', conditions: [] },
+            itemForm: { id: '', name: '', valueType: 'flow', unit: '', portion: '', desc: '', durationUnit: '时', conditions: [] },
             /* v1.4.1.4：条件判断的运算符候选 */
             conditionOps: CONDITION_OPS,
             itemMergeVisible: false,
@@ -836,9 +865,18 @@ export default {
             }
             return bits.join(' · ');
         },
-        /** 纵轴单位：数值带「单位/分母」，份量本身没有单位 */
+        /**
+         * v1.4.1.12（需求）：当前是不是「时长」口径 ——
+         * 数据源切了时长，或类型范围选的就是「时长」，两者任一成立都走时长统计
+         * （与后端 durationMode 的判定完全一致）。
+         */
+        isDurationMode() {
+            return this.axisY === 'duration' || this.typeFilter === 'duration';
+        },
+        /** 纵轴单位：数值带「单位/分母」，份量本身没有单位，时长用时长单位 */
         metricUnit() {
             if (this.axisY === 'quantity') return '';
+            if (this.isDurationMode) return String(this.stats.unit || '');
             const unit = String(this.stats.unit || '');
             const portion = String(this.stats.portion || '');
             if (unit && portion) return `${unit}/${portion}`;
@@ -1623,42 +1661,34 @@ export default {
                 && String(x.portion || '') === String(t.portion || ''));
         },
         openItemEdit(t) {
-            /*
-             * v1.4.1.8（需求）：时长条目的单位只能是「时」「天」。
-             * 老条目可能存着「小时 / h / hour」这类写法，下拉框里没有对应项会显示空白，
-             * 这里先按后端同一套判定归一（hour 类 →「时」，其余 →「天」）；
-             * 用户不改单位直接保存时写回的也是归一值，语义与统计口径都不变。
-             */
             const valueType = t.valueType || 'flow';
-            let unit = t.unit || '';
-            if (String(valueType) === 'duration') {
-                const u = String(unit).trim().toLowerCase();
-                unit = (u === '时' || u === '小时' || u === 'h' || u === 'hour' || u === 'hours') ? '时' : '天';
-            }
             this.itemForm = {
                 id: t.id,
                 name: t.name || '',
                 valueType,
-                unit,
+                /* v1.4.1.12：单位恢复自由文本；时间口径看 durationUnit */
+                unit: t.unit || '',
                 portion: t.portion || '',
+                durationUnit: ['时', '分', '秒', '天', '月', '年'].includes(String(t.durationUnit || ''))
+                    ? String(t.durationUnit)
+                    : '时',
                 /* v1.4.1.2：条目描述 */
                 desc: t.desc || '',
                 /* v1.4.1.4：条件判断（后端 listTrackers 已解析成数组） */
                 conditions: (Array.isArray(t.conditions) ? t.conditions : []).map((c) => ({
-                    op: CONDITION_OPS.includes(String(c.op)) ? String(c.op) : '>',
+                    op: CONDITION_OPS.includes(String(c.op)) ? String(c.op) : '>=',
                     value: c.value === 0 || c.value ? String(c.value) : '',
                     result: String(c.result || ''),
+                    resultValue: c.resultValue === 0 || c.resultValue ? String(c.resultValue) : '',
+                    resultUnit: String(c.resultUnit || ''),
                 })),
             };
             this.itemEditVisible = true;
         },
         /* v1.4.1.4：条目条件判断 —— 增 / 删（改直接在行内输入框） */
         addItemCondition() {
-            if (this.itemForm.conditions.length >= 20) {
-                this.$message.warning(this.$t('reg.condMax'));
-                return;
-            }
-            this.itemForm.conditions.push({ op: '>', value: '', result: '' });
+            /* v1.4.1.12：条件条数不再限制（与登记表单一致），默认运算符用 >= */
+            this.itemForm.conditions.push({ op: '>=', value: '', result: '', resultValue: '', resultUnit: '' });
         },
         removeItemCondition(i) {
             this.itemForm.conditions.splice(i, 1);
@@ -1685,6 +1715,8 @@ export default {
                         valueType: this.itemForm.valueType,
                         unit: String(this.itemForm.unit || '').trim(),
                         portion: String(this.itemForm.portion || '').trim(),
+                        /* v1.4.1.12：时长单位随条目一起保存 */
+                        durationUnit: this.itemForm.durationUnit || '时',
                         /* v1.4.1.2：描述随条目一起保存（空串 = 清空） */
                         desc: String(this.itemForm.desc || '').trim(),
                         /*
@@ -1692,9 +1724,14 @@ export default {
                          * （后端 normConditions 会丢掉没有结果的空行）。
                          */
                         conditions: (this.itemForm.conditions || []).map((c) => ({
-                            op: CONDITION_OPS.includes(String(c.op)) ? String(c.op) : '>',
+                            op: CONDITION_OPS.includes(String(c.op)) ? String(c.op) : '>=',
                             value: Number(String(c.value === undefined || c.value === null ? '' : c.value).replace(/[,\s]/g, '')) || 0,
                             result: String(c.result || '').trim(),
+                            /* v1.4.1.12：结果值留空 = null（列表里只显示结果名） */
+                            resultValue: String(c.resultValue === undefined || c.resultValue === null ? '' : c.resultValue).trim() === ''
+                                ? null
+                                : Math.round((Number(String(c.resultValue).replace(/[,\s]/g, '')) || 0) * 10000) / 10000,
+                            resultUnit: String(c.resultUnit || '').trim(),
                         })),
                     }),
                 });
@@ -1953,6 +1990,10 @@ export default {
             }
             return list;
         },
+        /** v1.4.1.12（需求）：数据源切换（数值 / 份量 / 时长）后重新统计 */
+        onAxisYChange() {
+            this.loadStats();
+        },
         async loadStats() {
             this.loading = true;
             try {
@@ -1963,6 +2004,8 @@ export default {
                     axisX: this.axisX,
                     axisY: this.axisY,
                 });
+                /* v1.4.1.12：数据源 = 时长时把选定的时长单位一起带上 */
+                if (this.isDurationMode) qs.set('durUnit', this.durUnit || '时');
                 if (this.typeFilter && this.typeFilter !== 'all') qs.set('type', this.typeFilter);
                 if (this.trackerFilter) qs.set('trackerId', this.trackerFilter);
                 /* v1.3.5.10：总范围的发生人 / 关联人 / 地点 / 标签 */
@@ -2024,6 +2067,8 @@ export default {
                 scope: this.scope,
                 axisX: this.axisX,
                 axisY: this.axisY,
+                /* v1.4.1.12：时长单位随报表一起保存 */
+                durUnit: this.isDurationMode ? (this.durUnit || '时') : '',
                 legends: this.legendQuery(),
                 /* 同比常显（v1.3.5.10 起不再由开关控制） */
                 compare: 'year',
@@ -2073,7 +2118,8 @@ export default {
             this.bucket = ['day', 'week', 'month', 'quarter', 'year'].includes(q.bucket) ? q.bucket : 'day';
             this.scope = q.scope === 'all' ? 'all' : 'me';
             this.axisX = ['occurredAt', 'startAt', 'dueAt', 'createdAt'].includes(q.axisX) ? q.axisX : 'occurredAt';
-            this.axisY = q.axisY === 'quantity' ? 'quantity' : 'value';
+            this.axisY = ['value', 'quantity', 'duration'].includes(q.axisY) ? q.axisY : 'value';
+            this.durUnit = ['时', '分', '秒', '天', '月', '年'].includes(String(q.durUnit || '')) ? String(q.durUnit) : '时';
             if (q.from && q.to) {
                 this.rangeDates = [Number(q.from), Number(q.to)];
                 this.rangeFrom = Number(q.from);
@@ -2283,6 +2329,7 @@ export default {
 .reg-f-tracker { width: 220px; }
 .reg-f-dates { width: 262px; }
 .reg-f-bucket { width: 92px; }
+.reg-f-durunit { width: 92px; }
 .reg-f-scope { width: 110px; }
 .reg-f-date { width: 168px; }
 .reg-f-person { width: 118px; }
@@ -2492,7 +2539,8 @@ export default {
 }
 .reg-item-cond-row {
     display: grid;
-    grid-template-columns: 88px minmax(0, 1fr) minmax(0, 1.3fr) 26px;
+    /* v1.4.1.12：条件 · 判断值 · 结果名 · 结果值 · 单位 · 删除 */
+    grid-template-columns: 72px minmax(0, 0.85fr) minmax(0, 1.15fr) minmax(0, 0.75fr) 64px 26px;
     align-items: center;
     gap: 6px;
 }
@@ -3100,6 +3148,7 @@ export default {
     .reg-f-place,
     .reg-f-tags,
     .reg-f-bucket,
+    .reg-f-durunit,
     .reg-f-scope {
         width: auto;
         flex: 1 1 auto;

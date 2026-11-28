@@ -27,6 +27,7 @@ const ROOT_DOC_TYPE = {
 };
 const DEFAULT_NODE_SETTINGS = {
     rowHeight: 30,
+    fontSize: 13,
     showLines: true,
     clickFolderExpand: false,
     folderIcon: 'book-bookmark',
@@ -625,6 +626,7 @@ let MemoService = MemoService_1 = class MemoService {
         }
         return {
             rowHeight: Math.min(64, Math.max(22, asInt(saved.rowHeight, def.rowHeight))),
+            fontSize: Math.min(24, Math.max(10, asInt(saved.fontSize, def.fontSize))),
             showLines: typeof saved.showLines === 'boolean' ? saved.showLines : def.showLines,
             clickFolderExpand: typeof saved.clickFolderExpand === 'boolean' ? saved.clickFolderExpand : def.clickFolderExpand,
             folderIcon: typeof saved.folderIcon === 'string' ? saved.folderIcon.slice(0, 60) : def.folderIcon,
@@ -636,6 +638,7 @@ let MemoService = MemoService_1 = class MemoService {
         const src = (input || {});
         const next = {
             rowHeight: Math.min(64, Math.max(22, asInt(src.rowHeight, cur.rowHeight))),
+            fontSize: Math.min(24, Math.max(10, asInt(src.fontSize, cur.fontSize))),
             showLines: typeof src.showLines === 'boolean' ? src.showLines : cur.showLines,
             clickFolderExpand: typeof src.clickFolderExpand === 'boolean' ? src.clickFolderExpand : cur.clickFolderExpand,
             folderIcon: typeof src.folderIcon === 'string' ? String(src.folderIcon).slice(0, 60) : cur.folderIcon,

@@ -1115,10 +1115,14 @@ model RegTracker {
   note       String   @default("")
   /// v1.4.1.2：条目描述（登记表单「条目」下方的说明，随条目锁定；旧库 db push 自动补空串）
   desc       String   @default("")
-  /// v1.4.1.4：条目级「条件判断」—— JSON 数组 [{ op, value, result }]
+  /// v1.4.1.4：条目级「条件判断」—— JSON 数组 [{ op, value, result, resultValue, resultUnit }]
   /// 条目定义了条件后，登记表单里的条件区块锁定不可改（只能在这里改），
   /// 登记接口在缺少 conditions 时用它兜底，保证「换设备 / 换页面」口径一致。
   conditions String   @default("[]")
+  /// v1.4.1.12：时长单位（时 / 分 / 秒 / 天 / 月 / 年）——
+  /// 类型为「时长」时，截止 − 起始的差值按这个单位换算；跟随条目锁定。
+  /// 旧库升级时由 compat-sync 按原来的 unit（时 / 天）回填，口径不变。
+  durationUnit String @default("时")
   archived   Boolean  @default(false)
   /// v1.3.5.4（P3）：预算额度（0 = 不设）；统计页按当前周期用量给出超支提醒
   budget     Float    @default(0)

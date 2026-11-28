@@ -203,6 +203,8 @@ export class RegController {
       /* v1.3.5.8：横轴 / 纵轴 / 图例（legends 是 JSON 字符串） */
       axisX: q.axisX || '',
       axisY: q.axisY || '',
+      /* v1.4.1.12：数据源 = 时长时选定的时长单位（时 / 分 / 秒 / 天 / 月 / 年） */
+      durUnit: q.durUnit || '',
       legends: q.legends || '',
     });
   }

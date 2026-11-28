@@ -209,8 +209,8 @@ const FALLBACK_STYLES = {
     h5: 1,
     h6: 0.94,
     lineHeight: 1.75,
-    textSize: 15,
-    codeSize: 13,
+    textSize: 18,
+    codeSize: 14,
     customCss: DEFAULT_CUSTOM_CSS,
     bgColor: '',
 };
@@ -250,8 +250,8 @@ export default {
                 hardBreakOnEnter: false,
                 customCss: '',
                 bgColor: '',
-                textSize: 15,
-                codeSize: 13,
+                textSize: 18,
+                codeSize: 14,
                 sticky: JSON.parse(JSON.stringify(DEFAULT_STICKY)),
             },
             stickyRows: [
@@ -375,7 +375,7 @@ export default {
                 customCss: String(styles.customCss || ''),
                 bgColor: String(styles.bgColor || ''),
                 /* v1.4.1.8（需求）：普通文本 / 代码块默认字号（px） */
-                textSize: Number(styles.textSize) || 15,
+                textSize: Number(styles.textSize) || 18,
                 codeSize: Number(styles.codeSize) || 13,
                 sticky: JSON.parse(JSON.stringify(ed.sticky || DEFAULT_STICKY)),
             };
@@ -384,7 +384,7 @@ export default {
             this.saving = true;
             const lines = splitLines(this.draft.toolbar);
             const base = this.raw || this.editorConfig || {};
-            const styles = { ...FALLBACK_STYLES, ...(base.styles || {}), customCss: String(this.draft.customCss || ''), bgColor: String(this.draft.bgColor || ''), textSize: Math.min(32, Math.max(10, Math.round(Number(this.draft.textSize) || 15))), codeSize: Math.min(28, Math.max(9, Math.round(Number(this.draft.codeSize) || 13))) };
+            const styles = { ...FALLBACK_STYLES, ...(base.styles || {}), customCss: String(this.draft.customCss || ''), bgColor: String(this.draft.bgColor || ''), textSize: Math.min(32, Math.max(10, Math.round(Number(this.draft.textSize) || 18))), codeSize: Math.min(28, Math.max(9, Math.round(Number(this.draft.codeSize) || 14))) };
             const editor = {
                 ...base,
                 toolbarLines: lines.length ? lines : DEFAULT_TOOLBAR_LINES.slice(),

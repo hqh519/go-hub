@@ -6,7 +6,7 @@ var __decorate = (this && this.__decorate) || function (decorators, target, key,
     return c > 3 && r && Object.defineProperty(target, key, r), r;
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.RegService = exports.REG_CONDITION_OPS = exports.REG_AXIS_Y = exports.REG_AXIS_X = exports.REG_CURRENCIES = exports.REG_VALUE_TYPES = void 0;
+exports.RegService = exports.REG_CONDITION_OPS = exports.REG_DUR_UNITS = exports.REG_AXIS_Y = exports.REG_AXIS_X = exports.REG_CURRENCIES = exports.REG_VALUE_TYPES = void 0;
 const common_1 = require("@nestjs/common");
 const prisma_1 = require("../common/prisma");
 const tags_1 = require("../common/tags");
@@ -16,7 +16,28 @@ const notes_util_1 = require("../notes/notes.util");
 exports.REG_VALUE_TYPES = ['stock', 'flow', 'count', 'duration', 'ratio', 'price'];
 exports.REG_CURRENCIES = ['', 'CNY', 'USD'];
 exports.REG_AXIS_X = ['occurredAt', 'startAt', 'dueAt', 'createdAt'];
-exports.REG_AXIS_Y = ['value', 'quantity'];
+exports.REG_AXIS_Y = ['value', 'quantity', 'duration'];
+exports.REG_DUR_UNITS = ['时', '分', '秒', '天', '月', '年'];
+const DUR_UNIT_MS = {
+    时: 3600000,
+    分: 60000,
+    秒: 1000,
+    天: 86400000,
+    月: 2592000000,
+    年: 31536000000,
+};
+const DUR_UNIT_LABEL = {
+    时: '小时',
+    分: '分钟',
+    秒: '秒',
+    天: '天',
+    月: '个月',
+    年: '年',
+};
+function normDurUnit(v) {
+    const s = String(v === undefined || v === null ? '' : v).trim();
+    return exports.REG_DUR_UNITS.includes(s) ? s : '';
+}
 function text(v, max = 120) {
     return String(v === undefined || v === null ? '' : v).trim().slice(0, max);
 }
@@ -86,11 +107,18 @@ function normConditions(raw) {
     }
     if (!Array.isArray(arr))
         return [];
-    return arr.map((c) => ({
-        op: exports.REG_CONDITION_OPS.includes(String(c?.op || '')) ? String(c.op) : '>',
-        value: num(c?.value, 0),
-        result: text(c?.result, 40),
-    })).filter((c) => !!c.result);
+    return arr.map((c) => {
+        const rawResultValue = c?.resultValue;
+        const hasResultValue = !(rawResultValue === undefined || rawResultValue === null || String(rawResultValue).trim() === '');
+        const rv = hasResultValue ? Math.round(num(rawResultValue, 0) * 10000) / 10000 : null;
+        return {
+            op: exports.REG_CONDITION_OPS.includes(String(c?.op || '')) ? String(c.op) : '>',
+            value: Math.round(num(c?.value, 0) * 10000) / 10000,
+            result: text(c?.result, 40),
+            resultValue: rv,
+            resultUnit: text(c?.resultUnit, 8),
+        };
+    }).filter((c) => !!c.result);
 }
 function parseSubGroups(raw) {
     return normSubGroups(raw);
@@ -103,6 +131,15 @@ function subTotalOf(list) {
 }
 function subQtyOf(list) {
     return (list || []).reduce((sum, g) => sum + (g.quantity === 0 ? 1 : num(g.quantity, 1)), 0);
+}
+function condResultText(c) {
+    const name = String(c?.result || '').trim();
+    if (!name)
+        return '';
+    const hasValue = c?.resultValue !== undefined && c?.resultValue !== null && Number.isFinite(Number(c.resultValue));
+    const val = hasValue ? String(Math.round(Number(c.resultValue) * 10000) / 10000) : '';
+    const unit = String(c?.resultUnit || '').trim();
+    return `${name}${val}${unit}`;
 }
 function verdictOf(total, list) {
     for (const c of list || []) {
@@ -121,7 +158,7 @@ function verdictOf(total, list) {
         else if (c.op === '!=')
             ok = total !== v;
         if (ok)
-            return c.result;
+            return condResultText(c);
     }
     return '';
 }
@@ -233,6 +270,15 @@ let RegService = class RegService {
             const patch = {};
             if (input.scene !== undefined)
                 patch.scene = String(input.scene).slice(0, 24);
+            if (!String(existed.unit || '').trim() && text(input.unit, 24))
+                patch.unit = text(input.unit, 24);
+            if (!String(existed.portion || '').trim() && text(input.portion, 32))
+                patch.portion = text(input.portion, 32);
+            if (String(existed.valueType || '') === 'duration'
+                && !normDurUnit(existed.durationUnit)
+                && normDurUnit(input.durationUnit)) {
+                patch.durationUnit = normDurUnit(input.durationUnit);
+            }
             const descIn = text(input.trackerDesc, 500);
             if (descIn && !String(existed.desc || '').trim())
                 patch.desc = descIn;
@@ -261,6 +307,7 @@ let RegService = class RegService {
                 precision: Math.max(0, Math.min(6, Math.round(num(input.precision, 2)))),
                 desc: text(input.trackerDesc, 500),
                 conditions: JSON.stringify(normConditions(input.conditions)),
+                durationUnit: normDurUnit(input.durationUnit) || '时',
             },
         });
         return { row, locked: false };
@@ -295,11 +342,21 @@ let RegService = class RegService {
                 ...(input.scene === undefined ? {} : { scene: String(input.scene).slice(0, 24) }),
                 ...(input.note === undefined ? {} : { note: String(input.note).slice(0, 200) }),
                 ...(input.desc === undefined ? {} : { desc: String(input.desc).trim().slice(0, 500) }),
+                ...(normDurUnit(input.durationUnit) ? { durationUnit: normDurUnit(input.durationUnit) } : {}),
                 ...(input.conditions === undefined ? {} : { conditions: JSON.stringify(normConditions(input.conditions)) }),
                 ...(input.precision === undefined ? {} : { precision: Math.max(0, Math.min(6, Math.round(num(input.precision, 2)))) }),
             },
         });
-        return { id: row.id, name: row.name, unit: row.unit, portion: row.portion, valueType: row.valueType, desc: row.desc, conditions: parseConditions(row.conditions) };
+        return {
+            id: row.id,
+            name: row.name,
+            unit: row.unit,
+            portion: row.portion,
+            valueType: row.valueType,
+            desc: row.desc,
+            durationUnit: row.durationUnit,
+            conditions: parseConditions(row.conditions),
+        };
     }
     async mergeTrackers(targetId, sourceIds, owner) {
         const target = await prisma_1.prisma.regTracker.findFirst({ where: { id: String(targetId || ''), owner } });
@@ -371,7 +428,7 @@ let RegService = class RegService {
             prisma_1.prisma.regEntry.findMany({
                 where: where,
                 include: {
-                    tracker: { select: { id: true, name: true, valueType: true, unit: true, portion: true, conditions: true } },
+                    tracker: { select: { id: true, name: true, valueType: true, unit: true, portion: true, conditions: true, durationUnit: true } },
                     tagLinks: { select: { tag: { select: { name: true } } } },
                     markers: { select: { marker: { select: { name: true } } } },
                 },
@@ -402,7 +459,7 @@ let RegService = class RegService {
             where: { trackerId: { in: ids }, owner: String(owner || ''), instanceId, deletedAt: null, occurredAt: { lte: new Date(latest) } },
             orderBy: { occurredAt: 'desc' },
             take: 1000,
-            select: { id: true, trackerId: true, occurredAt: true, amount: true, quantity: true, subGroups: true, tracker: { select: { unit: true, portion: true } } },
+            select: { id: true, trackerId: true, occurredAt: true, amount: true, quantity: true, subGroups: true, tracker: { select: { unit: true, portion: true, durationUnit: true } } },
         });
         for (const r of rows) {
             const at = r.occurredAt.getTime();
@@ -427,9 +484,10 @@ let RegService = class RegService {
         const map = views || null;
         const subGroups = parseSubGroups(r.subGroups);
         const conditions = tracker && Array.isArray(tracker.conditions) ? tracker.conditions : [];
-        const durationDays = this.durationDaysOf(r);
+        const durationValue = this.durationValueOf(r);
+        const durUnit = this.durationUnitOf(r);
         const total = String(tracker?.valueType || '') === 'duration'
-            ? durationDays
+            ? durationValue
             : num(r.amount) * (r.quantity === 0 ? 1 : num(r.quantity, 1)) + subTotalOf(subGroups);
         return {
             ...r,
@@ -448,10 +506,11 @@ let RegService = class RegService {
             subGroups,
             conditions,
             total: Math.round(total * 10000) / 10000,
-            durationDays,
-            durationUnit: String(tracker?.valueType || '') === 'duration'
-                ? (this.durationUnitOf(r) === 'hour' ? '小时' : '天')
-                : '',
+            durationValue,
+            durationDays: durationValue,
+            durationUnit: durUnit,
+            durationUnitLabel: this.durationUnitLabel(durUnit),
+            hasDue: !!r.dueAt,
             markerName: String((Array.isArray(r.markers) ? r.markers[0]?.marker?.name : '') || ''),
             verdict: verdictOf(total, conditions),
             attachmentViews: map
@@ -464,7 +523,7 @@ let RegService = class RegService {
         const row = await prisma_1.prisma.regEntry.findFirst({
             where: { id: String(id || ''), owner: String(owner || '') },
             include: {
-                tracker: { select: { id: true, name: true, valueType: true, unit: true, portion: true, desc: true, conditions: true } },
+                tracker: { select: { id: true, name: true, valueType: true, unit: true, portion: true, desc: true, conditions: true, durationUnit: true } },
                 tagLinks: { select: { tag: { select: { name: true } } } },
                 markers: { select: { marker: { select: { name: true } } } },
             },
@@ -660,7 +719,7 @@ let RegService = class RegService {
         const rows = await prisma_1.prisma.regEntry.findMany({
             where: { owner: String(owner || ''), instanceId: String(instanceId || ''), deletedAt: null },
             include: {
-                tracker: { select: { name: true, valueType: true, unit: true, portion: true } },
+                tracker: { select: { name: true, valueType: true, unit: true, portion: true, durationUnit: true } },
             },
             orderBy: [{ occurredAt: 'desc' }, { createdAt: 'desc' }],
         });
@@ -705,28 +764,41 @@ let RegService = class RegService {
         return num(r.amount) * qty + subTotalOf(subs);
     }
     durationUnitOf(r) {
-        const u = String(r?.tracker?.unit || '').trim();
-        return u === '时' || u === '小时' || u === 'h' || u === 'hour' || u === 'hours' ? 'hour' : 'day';
+        const t = r?.tracker || {};
+        const du = normDurUnit(t.durationUnit);
+        if (du)
+            return du;
+        const u = String(t.unit || '').trim();
+        if (u === '时' || u === '小时' || u === 'h' || u === 'hour' || u === 'hours')
+            return '时';
+        return u ? '天' : '时';
     }
-    durationDaysOf(r) {
+    durationUnitLabel(unit) {
+        return DUR_UNIT_LABEL[unit] || DUR_UNIT_LABEL['时'];
+    }
+    durationValueOf(r, override) {
         const subs = parseSubGroups(r.subGroups);
-        const extra = subTotalOf(subs);
+        const nativeUnit = this.durationUnitOf(r);
+        const unit = normDurUnit(override) || nativeUnit;
+        const per = DUR_UNIT_MS[unit] || DUR_UNIT_MS['时'];
+        const nativePer = DUR_UNIT_MS[nativeUnit] || DUR_UNIT_MS['时'];
+        const extra = subTotalOf(subs) * (nativePer / per);
         const due = r?.dueAt ? new Date(r.dueAt).getTime() : NaN;
         if (!Number.isFinite(due))
-            return Math.round(extra * 100) / 100;
+            return Math.round(extra * 10000) / 10000;
         const start = r?.startAt ? new Date(r.startAt).getTime() : NaN;
         const occurred = r?.occurredAt ? new Date(r.occurredAt).getTime() : NaN;
         const created = r?.createdAt ? new Date(r.createdAt).getTime() : NaN;
         const base = [start, occurred, created].find((t) => Number.isFinite(t));
         if (!Number.isFinite(base))
-            return Math.round(extra * 100) / 100;
-        const per = this.durationUnitOf(r) === 'hour' ? 3600000 : 86400000;
-        return Math.round(((due - base) / per + extra) * 100) / 100;
+            return Math.round(extra * 10000) / 10000;
+        return Math.round(((due - base) / per + extra) * 10000) / 10000;
     }
     async stats(q) {
         const instanceId = String(q.instanceId || '');
         const axisX = this.axisField(q.axisX);
         const axisY = exports.REG_AXIS_Y.includes(String(q.axisY || '')) ? String(q.axisY) : 'value';
+        const durUnitOverride = normDurUnit(q.durUnit);
         const bucket = ['day', 'week', 'month', 'quarter', 'year'].includes(String(q.bucket || '')) ? String(q.bucket) : 'month';
         const baseWhere = { instanceId, deletedAt: null };
         if (String(q.scope || 'me') !== 'all')
@@ -769,11 +841,14 @@ let RegService = class RegService {
             defaultWhere.AND = and;
         }
         const hasDefaultExtra = Object.keys(defaultWhere).length !== Object.keys(totalWhere).length;
-        const durationMode = type === 'duration';
+        const durationMode = type === 'duration' || axisY === 'duration';
+        const measure = (r) => (durationMode
+            ? this.durationValueOf(r, durUnitOverride)
+            : this.metricOf(r, axisY));
         const rows = await prisma_1.prisma.regEntry.findMany({
             where: defaultWhere,
             include: {
-                tracker: { select: { id: true, name: true, valueType: true, unit: true, portion: true } },
+                tracker: { select: { id: true, name: true, valueType: true, unit: true, portion: true, durationUnit: true } },
                 tagLinks: { select: { tag: { select: { name: true } } } },
             },
             orderBy: { occurredAt: 'asc' },
@@ -782,7 +857,7 @@ let RegService = class RegService {
             ? await prisma_1.prisma.regEntry.findMany({
                 where: totalWhere,
                 include: {
-                    tracker: { select: { id: true, name: true, valueType: true, unit: true, portion: true } },
+                    tracker: { select: { id: true, name: true, valueType: true, unit: true, portion: true, durationUnit: true } },
                     tagLinks: { select: { tag: { select: { name: true } } } },
                 },
                 orderBy: { occurredAt: 'asc' },
@@ -803,7 +878,7 @@ let RegService = class RegService {
         const unitKeys = new Set();
         const durUnits = new Set();
         for (const r of rows) {
-            const m = durationMode ? this.durationDaysOf(r) : this.metricOf(r, axisY);
+            const m = measure(r);
             const v = durationMode ? m : this.metricOf(r, 'value');
             total += m;
             quantity += num(r.quantity, 1) + subQtyOf(parseSubGroups(r.subGroups));
@@ -832,7 +907,7 @@ let RegService = class RegService {
             const tk = r.tracker || {};
             unitKeys.add(`${tk.unit || ''}|${tk.portion || ''}`);
             if (durationMode)
-                durUnits.add(this.durationUnitOf(r) === 'hour' ? '小时' : '天');
+                durUnits.add(durUnitOverride ? this.durationUnitLabel(durUnitOverride) : this.durationUnitLabel(this.durationUnitOf(r)));
         }
         const series = Array.from(buckets.values()).sort((a, b) => a.key.localeCompare(b.key));
         for (let i = 1; i < series.length; i += 1) {
@@ -841,18 +916,18 @@ let RegService = class RegService {
             series[i].diff = cur - prev;
             series[i].pct = prev ? ((cur - prev) / Math.abs(prev)) * 100 : null;
         }
-        const derive = this.buildDerive(rows, series, from, to, axisY);
+        const derive = this.buildDerive(rows, series, from, to, measure);
         const compare = String(q.compare || '') === 'year'
-            ? await this.buildYoy(defaultWhere, axisX, from, to, bucket, total, axisY)
+            ? await this.buildYoy(defaultWhere, axisX, from, to, bucket, total, measure)
             : null;
         const legends = this.normalizeLegends(q.legends);
         const defaultLegend = legends.find((l) => l.isDefault);
         if (defaultLegend && !defaultLegend.trackerId && !defaultLegend.trackerName && q.trackerId) {
             defaultLegend.trackerId = String(q.trackerId);
         }
-        const chart = this.buildChart(legends.length ? chartRows : rows, { axisX, axisY, bucket, from, to, legends, durationMode });
+        const chart = this.buildChart(legends.length ? chartRows : rows, { axisX, axisY, bucket, from, to, legends, durationMode, measure });
         if (durationMode) {
-            chart.unit = '天';
+            chart.unit = durUnits.size === 1 ? Array.from(durUnits)[0] : '';
             chart.portion = '';
         }
         else if (!legends.some((l) => !l.isDefault) && unitKeys.size > 1) {
@@ -878,8 +953,15 @@ let RegService = class RegService {
             byTracker,
             byWeekday,
             histogram: this.buildHistogram(values),
-            unit: durationMode ? (durUnits.size === 1 ? Array.from(durUnits)[0] : (durUnits.size ? '' : '天')) : (unitKeys.size > 1 ? '' : (firstTracker ? String(firstTracker.unit || '') : '')),
+            unit: durationMode
+                ? (durUnits.size === 1 ? Array.from(durUnits)[0] : '')
+                : (unitKeys.size > 1 ? '' : (firstTracker ? String(firstTracker.unit || '') : '')),
             portion: durationMode ? '' : (unitKeys.size > 1 ? '' : (firstTracker ? String(firstTracker.portion || '') : '')),
+            durationMode,
+            durationUnit: durationMode ? (durUnitOverride || '') : '',
+            durationUnitLabel: durationMode
+                ? (durUnitOverride ? this.durationUnitLabel(durUnitOverride) : (durUnits.size === 1 ? Array.from(durUnits)[0] : ''))
+                : '',
             currency: rows[0]?.currency || '',
             bucket,
             axisX,
@@ -920,7 +1002,8 @@ let RegService = class RegService {
             .filter((x) => x.isDefault || x.trackerId || x.trackerName);
     }
     buildChart(rows, opt) {
-        const { axisX, axisY, bucket, from, to, legends, durationMode } = opt;
+        const { axisX, axisY, bucket, from, to, legends, measure } = opt;
+        const valueOf = measure || ((r) => this.metricOf(r, axisY));
         const groups = legends.length ? legends : [null];
         const keyOf = (r) => {
             const d = this.axisDate(r, axisX);
@@ -958,7 +1041,7 @@ let RegService = class RegService {
                 const k = keyOf(r);
                 if (!k)
                     continue;
-                const m = durationMode ? this.durationDaysOf(r) : this.metricOf(r, axisY);
+                const m = valueOf(r);
                 map.set(k, (map.get(k) || 0) + m);
                 sum += m;
             }
@@ -1085,14 +1168,14 @@ let RegService = class RegService {
         }
         return out;
     }
-    buildDerive(rows, series, from, to, axisY = 'value') {
+    buildDerive(rows, series, from, to, measure) {
         let sumValue = 0;
         let sumQty = 0;
         let sumMetric = 0;
         for (const r of rows) {
             sumValue += num(r.amount) * (r.quantity === 0 ? 1 : num(r.quantity, 1));
             sumQty += num(r.quantity, 1);
-            sumMetric += this.metricOf(r, axisY);
+            sumMetric += measure(r);
         }
         const unitPrice = sumQty > 0 ? sumValue / sumQty : null;
         let acc = 0;
@@ -1120,7 +1203,7 @@ let RegService = class RegService {
             speed: { perDay, spanDays },
         };
     }
-    async buildYoy(baseWhere, axisX, from, to, bucket, currentTotal, axisY) {
+    async buildYoy(baseWhere, axisX, from, to, bucket, currentTotal, measure) {
         const now = new Date();
         const prevFrom = from
             ? new Date(from.getFullYear() - 1, from.getMonth(), from.getDate(), from.getHours(), from.getMinutes())
@@ -1139,7 +1222,7 @@ let RegService = class RegService {
             const d = this.axisDate(r, axisX);
             if (!d)
                 continue;
-            const v = this.metricOf(r, axisY);
+            const v = measure(r);
             total += v;
             const k = bucketKey(d, bucket);
             const b = buckets.get(k) || { key: k, sum: 0, count: 0 };

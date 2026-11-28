@@ -70,23 +70,31 @@
                 <div class="reg-item-main">
                     <div class="reg-item-head">
                         <span class="reg-item-time">{{ fmtTime(item.occurredAt) }}</span>
+                        <!-- v1.4.1.12（需求）：时间项后面加载登记类型（流水 / 存量 / 计数 / 时长 / 比值 / 单价） -->
+                        <span class="reg-item-type">{{ typeShort(item) }}</span>
                         <span v-if="item.placeName" class="reg-item-place">
                             <font-awesome-icon icon="location-dot" />{{ item.placeName }}
                         </span>
                         <!--
                             v1.4.1.11（需求）：标记从首行移到「条目」的下一行（见下方 markline），
-                            此处只保留时间 / 位置 / 数值 / 条件结果。
+                            此处只保留时间 / 类型 / 位置 / 数值 / 时长 / 条件结果。
                         -->
                         <!--
                             v1.4.1.4（需求）：数值改成可点击 —— 点开看「默认数值 + 全部子清单组 + 合计」。
+                            v1.4.1.12（需求）：类型是「时长」时不显示数值项（它本身只算时长），
+                            直接显示时长；其余类型有截止时间时，数值后面跟「| 时长」。
                         -->
                         <button
+                            v-if="!isDurationItem(item)"
                             type="button"
                             class="reg-item-amount"
                             :class="amountClass(item)"
                             :title="$t('reg.subDetailOpen')"
                             @click.stop="openBreakdown(item)"
                         >{{ fmtAmount(item) }}</button>
+                        <span v-if="showDuration(item)" class="reg-item-duration">
+                            <em v-if="!isDurationItem(item)" class="reg-item-pipe">|</em>{{ durationText(item) }}
+                        </span>
                         <!--
                             v1.4.1.3（需求）：条件判断的结果放在数值后面 —— 它在卡片上是一条
                             「结论」，与时间 / 地点 / 数值同属首行的摘要信息；放在标题或详情里
@@ -127,7 +135,7 @@
                         </span>
                     </div>
 
-                    <p v-if="item.title" class="reg-item-title">{{ item.title }}</p>
+                    <!-- v1.4.1.12（需求）：标题整项隐藏（reg_entries.title 字段保留，列表不再展示） -->
 
                     <!-- 详情：超过高度显示「全文」，点开变「收起」（同瞬间内容区） -->
                     <div
@@ -148,8 +156,12 @@
                         >{{ expanded[item.id] ? $t('notes.collapse') : $t('notes.showFull') }}</button>
                     </div>
 
-                    <!-- 附件缩略图：桌面一行 10 个、最后一个叠 +N；移动端全展示、超出屏宽横向滑动 -->
-                    <div v-if="visibleFiles(item).length" class="reg-item-files">
+                    <!--
+                        附件缩略图：桌面一行 10 个、最后一个叠 +N；移动端全展示、超出屏宽横向滑动。
+                        v1.4.1.12（需求）：整块挂 no-hswipe-guard —— 我的发布页靠左右滑动切换分类，
+                        在附件上横滑时不能再触发切分类（附件之外的区域照常可以切）。
+                    -->
+                    <div v-if="visibleFiles(item).length" class="reg-item-files no-hswipe-guard">
                         <button
                             v-for="(f, fi) in visibleFiles(item)"
                             :key="f.fileId + '-' + fi"
@@ -345,7 +357,7 @@
                     <span>{{ condOpLabel(c.op) }}</span>
                     <span>{{ fmtNum(c.value) }}</span>
                     <span class="reg-vd-result">
-                        {{ c.result }}
+                        {{ condResultText(c) }}
                         <em v-if="ci === verdictHitIndex(verdictItem)">{{ $t('reg.condDetailMatched') }}</em>
                     </span>
                 </div>
@@ -774,28 +786,52 @@ export default {
         /** 数值前的正负号由「性质」决定；无性质就不加号，颜色也另算 */
         fmtAmount(item) {
             /*
-             * v1.4.1.3（需求）：类型 = 时长时，数值改按「截止 - 起始」的天数显示
+             * v1.4.1.3（需求）：类型 = 时长时，数值改按「截止 - 起始」换算
              * （没有起始减发生时间，再没有减登记时间），与登记管理页的计算口径一致。
-             * 天数由后端 durationDays 给出 —— 两边同一份实现，不会各算一套。
-             * v1.4.1.4（需求）：条目单位选「时」时按小时换算、选「天」按天换算，
-             * 单位文案跟着 durationUnit 走。
+             * v1.4.1.12（需求）：换算单位改由条目的「时长单位」决定（时/分/秒/天/月/年），
+             * 时长单位下的数值与展示名都由后端给出，两边同一份实现。
              */
-            const isDuration = String((item && item.tracker && item.tracker.valueType) || '') === 'duration';
+            const isDuration = this.isDurationItem(item);
             const dir = Number(item.direction) || 0;
             const sign = dir === 1 ? '+' : (dir === -1 ? '-' : '');
-            if (isDuration) {
-                const days = Number(item.durationDays) || 0;
-                const abs = Math.abs(days);
-                const unit = String(item.durationUnit || '') === '小时'
-                    ? this.$t('reg.unitHourShort')
-                    : this.$t('reg.durDay');
-                return `${sign}${sign ? abs : days} ${unit}`;
-            }
+            if (isDuration) return this.durationText(item);
             const n = Number(item.amount) * (Number(item.quantity) || 1) + subTotalOf(item);
             const v = Number.isFinite(n) ? n : 0;
             const abs = Math.abs(v);
             const unit = item.unit ? ` ${item.unit}${item.portion ? `/${item.portion}` : ''}` : '';
             return `${sign}${sign ? abs : v}${unit}`;
+        },
+        /** v1.4.1.12：这条登记是不是「时长」类型（时长类型不再显示主数值） */
+        isDurationItem(item) {
+            return String((item && item.tracker && item.tracker.valueType) || '') === 'duration';
+        },
+        /** v1.4.1.12：时长文本，如「90 分钟」 */
+        durationText(item) {
+            const v = Number(item && item.durationValue);
+            const unit = String((item && item.durationUnitLabel) || '');
+            const abs = Number.isFinite(v) ? v : 0;
+            const dir = Number(item && item.direction) || 0;
+            const sign = dir === 1 ? '+' : (dir === -1 ? '-' : '');
+            return `${sign}${sign ? Math.abs(abs) : abs} ${unit}`.trim();
+        },
+        /** v1.4.1.12：非时长类型且有截止时间 → 数值后面补「| 时长」 */
+        showDuration(item) {
+            if (!item) return false;
+            if (this.isDurationItem(item)) return true;
+            return !!item.hasDue;
+        },
+        /** v1.4.1.12：登记类型短名（流水 / 存量 / 计数 / 时长 / 比值 / 单价） */
+        typeShort(item) {
+            const v = String((item && item.tracker && item.tracker.valueType) || '');
+            const map = {
+                flow: 'reg.typeShortFlow',
+                stock: 'reg.typeShortStock',
+                count: 'reg.typeShortCount',
+                duration: 'reg.typeShortDuration',
+                ratio: 'reg.typeShortRatio',
+                price: 'reg.typeShortPrice',
+            };
+            return this.$t(map[v] || 'reg.typeShortFlow');
         },
         /* ── v1.4.1.4：数值明细 ───────────────────────────────── */
         openBreakdown(item) {
@@ -837,6 +873,19 @@ export default {
             if (op === '=') return this.$t('reg.opEq');
             if (op === '!=') return this.$t('reg.opNe');
             return String(op || '');
+        },
+        /**
+         * v1.4.1.12（需求）：条件结果 = 结果名 + 结果值 + 单位（与后端 condResultText 一致）。
+         * 结果名为空 → 空串（该条件在提交时就被过滤掉）；结果值 / 单位为空则不拼。
+         */
+        condResultText(c) {
+            const name = String((c && c.result) || '').trim();
+            if (!name) return '';
+            const raw = c.resultValue;
+            const hasVal = !(raw === undefined || raw === null || String(raw).trim() === '');
+            const val = hasVal ? String(Math.round((Number(raw) || 0) * 10000) / 10000) : '';
+            const unit = String((c && c.resultUnit) || '').trim();
+            return `${name}${val}${unit}`;
         },
         /** 数字展示：去掉浮点尾巴，最多 4 位小数 */
         fmtNum(v) {
@@ -1001,6 +1050,35 @@ export default {
 .reg-item-place svg {
     margin-right: 3px;
     opacity: 0.7;
+}
+
+/* v1.4.1.12：时间后面的登记类型短名（流水 / 存量 / …） */
+.reg-item-type {
+    padding: 0 6px;
+    border-radius: 999px;
+    background: var(--el-fill-color-light);
+    color: var(--el-text-color-secondary);
+    font-size: 11px;
+    line-height: 16px;
+}
+
+/* v1.4.1.12：时长（数值后面「| 90 分钟」，时长类型则单独占这一格） */
+.reg-item-duration {
+    margin-left: auto;
+    display: inline-flex;
+    align-items: baseline;
+    gap: 4px;
+    padding: 0 2px;
+    font-size: 12.5px;
+    color: var(--el-text-color-regular);
+    font-variant-numeric: tabular-nums;
+}
+.reg-item-amount + .reg-item-duration {
+    margin-left: 0;
+}
+.reg-item-pipe {
+    font-style: normal;
+    color: var(--el-text-color-placeholder);
 }
 
 /*

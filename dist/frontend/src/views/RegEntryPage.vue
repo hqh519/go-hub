@@ -35,19 +35,10 @@
         -->
         <form ref="regForm" class="reg-body" autocomplete="on" @submit.prevent="submit">
             <div class="reg-grid">
-                <!-- 标题 -->
-                <div class="reg-cell reg-span-6">
-                    <span class="reg-cell-label">{{ $t('reg.fieldTitle') }}</span>
-                    <el-input
-                        v-model="form.title"
-                        class="reg-plain"
-                        name="reg-entry-title"
-                        autocomplete="on"
-                        maxlength="120"
-                        :placeholder="$t('reg.fieldTitlePh')"
-                        @keydown.enter.prevent
-                    />
-                </div>
+                <!--
+                    v1.4.1.12（需求）：标题整项隐藏，不再加载出来（reg_entries.title 字段保留不删）。
+                    老数据的标题仍在库 / 列表接口里，只是登记表单不再展示与编辑。
+                -->
 
                 <!-- 详情：v1.4.1.3 默认高度改为 2 行；内容超出后自动增高，最高视口 35%（超出内部滚动） -->
                 <div class="reg-cell reg-span-6">
@@ -84,6 +75,8 @@
                     描述属于条目本身，选中已有条目后跟随锁定（只读），要改去
                     「登记设置 → 条目管理 → 编辑」；新条目则在这里一起填。
                     v1.4.1.3（需求）：默认高度改为 2 行。
+                    v1.4.1.12（需求）：改为「条目上该字段为空即可在此设置」——
+                    条目已经有描述才锁定，没有就还能在这里补。
                 -->
                 <div class="reg-cell reg-span-6">
                     <span class="reg-cell-label">{{ $t('reg.fieldDesc') }}</span>
@@ -91,21 +84,23 @@
                         ref="descInput"
                         v-model="form.trackerDesc"
                         class="reg-plain reg-desc"
-                        :class="{ 'is-locked': locked }"
+                        :class="{ 'is-locked': descLocked }"
                         type="textarea"
                         :autosize="{ minRows: 2, maxRows: 5 }"
                         maxlength="500"
-                        :readonly="locked"
-                        :placeholder="locked ? $t('reg.fieldDescLockedPh') : $t('reg.fieldDescPh')"
+                        :readonly="descLocked"
+                        :placeholder="descLocked ? $t('reg.fieldDescLockedPh') : $t('reg.fieldDescPh')"
                     />
                 </div>
 
                 <!-- 类型 / 性质 -->
                 <div class="reg-cell reg-span-3">
-                    <span class="reg-cell-label">{{ $t('reg.fieldType') }}</span>
+                    <span class="reg-cell-label">{{ $t('reg.fieldType') }} <em>*</em></span>
                     <el-select v-model="form.valueType" class="reg-plain reg-full" :disabled="locked">
                         <el-option v-for="t in valueTypes" :key="t.value" :label="$t(t.label)" :value="t.value" />
                     </el-select>
+                    <!-- v1.4.1.12（需求）：类型名称后给一句该类型的适用说明（随选择切换） -->
+                    <span class="reg-cell-hint reg-type-hint">{{ typeHint }}</span>
                 </div>
                 <div class="reg-cell reg-span-3">
                     <span class="reg-cell-label">{{ $t('reg.fieldNature') }}</span>
@@ -115,7 +110,7 @@
                     </el-select>
                 </div>
 
-                <!-- 数值 / 份量 -->
+                <!-- 主数值 / 份量（v1.4.1.12 需求：「登记数值」改称「主数值」） -->
                 <div class="reg-cell reg-span-3">
                     <span class="reg-cell-label">{{ $t('reg.fieldAmount') }} <em>*</em></span>
                     <el-input
@@ -129,7 +124,7 @@
                     />
                 </div>
                 <div class="reg-cell reg-span-3">
-                    <span class="reg-cell-label">{{ $t('reg.fieldQuantity') }}</span>
+                    <span class="reg-cell-label">{{ $t('reg.fieldQuantity') }} <em>*</em></span>
                     <el-input
                         v-model="form.quantity"
                         class="reg-plain"
@@ -139,21 +134,15 @@
                     />
                 </div>
 
-                <!-- 单位 / 分母 / 币种 -->
-                <div class="reg-cell reg-span-2">
+                <!--
+                    单位 / 分母
+                    v1.4.1.12（需求）：币种输入框移除（reg_entries.currency 列保留，写入空串）。
+                    单位恢复成自由输入 —— 时长条目的「时间口径」改由独立的「时长单位」承担，
+                    这里的单位回到业务单位（如 分 / 次 的「分」）。
+                -->
+                <div class="reg-cell reg-span-3">
                     <span class="reg-cell-label">{{ $t('reg.fieldUnit') }}</span>
-                    <!--
-                        v1.4.1.4（需求）：类型=时长时，单位只能是「时」「天」——
-                        选「时」按小时统计，选「天」按天统计，两边口径一致。
-                        v1.4.1.8（需求）：时长也要跟随条目锁定 ——
-                        选中已有条目后单位是条目定的口径，不能在这里改。
-                    -->
-                    <el-select v-if="isDuration" v-model="form.unit" class="reg-plain reg-full" :disabled="locked">
-                        <el-option :label="$t('reg.durHour')" value="时" />
-                        <el-option :label="$t('reg.durDay')" value="天" />
-                    </el-select>
                     <el-autocomplete
-                        v-else
                         v-model="form.unit"
                         class="reg-plain"
                         :fetch-suggestions="(q, cb) => suggestFrom('units', q, cb)"
@@ -163,7 +152,7 @@
                         maxlength="24"
                     />
                 </div>
-                <div class="reg-cell reg-span-2">
+                <div class="reg-cell reg-span-3">
                     <span class="reg-cell-label">{{ $t('reg.fieldPortion') }}</span>
                     <el-autocomplete
                         v-model="form.portion"
@@ -175,17 +164,10 @@
                         maxlength="32"
                     />
                 </div>
-                <div class="reg-cell reg-span-2">
-                    <span class="reg-cell-label">{{ $t('reg.fieldCurrency') }}</span>
-                    <el-select v-model="form.currency" class="reg-plain reg-full">
-                        <el-option :label="$t('reg.currencyNone')" value="NONE" />
-                        <el-option :label="$t('reg.currencyCny')" value="CNY" />
-                        <el-option :label="$t('reg.currencyUsd')" value="USD" />
-                    </el-select>
-                </div>
 
                 <!--
                     v1.4.1.3（需求）：子清单组 —— 名称 / 性质 / 数值 / 份量，可无限添加。
+                    v1.4.1.12（需求）：改称「子项数值」，「添加子项」按钮挪到列表末尾的下一行并居中。
                     总数值 = 主行 数值×份量 + Σ(子项 数值×份量)，因此这里每一行都复刻主行的
                     「性质 + 数值 + 份量」三件套，统计端直接把它们当同一类的行加在一起。
                 -->
@@ -195,9 +177,6 @@
                         <span class="reg-sub-total">
                             {{ $t('reg.subGroupSum', { v: subGroupSumText }) }}
                         </span>
-                        <button type="button" class="reg-sub-add" @click="addSubGroup">
-                            <font-awesome-icon icon="plus" />{{ $t('reg.subGroupAdd') }}
-                        </button>
                     </div>
                     <p class="reg-sub-hint">{{ $t('reg.subGroupHint') }}</p>
 
@@ -240,15 +219,22 @@
                             </button>
                         </div>
                     </div>
+                    <!-- v1.4.1.12（需求）：添加按钮独立一行、水平居中 -->
+                    <div class="reg-sub-addline">
+                        <button type="button" class="reg-sub-add" @click="addSubGroup">
+                            <font-awesome-icon icon="plus" />{{ $t('reg.subGroupAdd') }}
+                        </button>
+                    </div>
                 </div>
 
                 <!--
                     v1.4.1.3（需求）：条件判断 —— 条件 / 判断值 / 结果，可无限添加。
+                    v1.4.1.12（需求）：结果拆成「结果名 + 结果值 + 单位」三列；
+                    列表里的判定结果按三者拼起来显示（如 奖励 + 5 + 元 = 奖励5元）。
                     多条同时命中时取第一组（与后端 verdictOf 同一套规则）。
                     右边的即时预览按当前总数值算一遍，填的时候就能看出会得到什么结果。
-                    v1.4.1.4（需求）：条件属于条目，不在这里临时改。
-                    v1.4.1.9（需求）：只有第一次创建条目时可以设置；选到已存在的条目
-                    （不管它有没有条件）整段都锁定，要改去「登记管理 → 条目管理 → 编辑」。
+                    v1.4.1.9（需求）：选到已存在的条目整段锁定，要改去「登记管理 → 条目管理 → 编辑」。
+                    v1.4.1.12（需求）：条目上的条件被清空后，这里重新可编辑。
                 -->
                 <div class="reg-cell reg-span-6 reg-cond-block">
                     <div class="reg-sub-head">
@@ -258,15 +244,7 @@
                             <em v-if="verdictPreview">{{ $t('reg.condHit', { r: verdictPreview }) }}</em>
                             <em v-else class="is-none">{{ $t('reg.condNoHit') }}</em>
                         </span>
-                        <button
-                            v-if="!condLocked"
-                            type="button"
-                            class="reg-sub-add"
-                            @click="addCondition"
-                        >
-                            <font-awesome-icon icon="plus" />{{ $t('reg.condAdd') }}
-                        </button>
-                        <span v-else class="reg-cond-lock">
+                        <span v-if="condLocked" class="reg-cond-lock">
                             <font-awesome-icon icon="lock" />{{ $t('reg.condLockedShort') }}
                         </span>
                     </div>
@@ -278,19 +256,45 @@
                             <span>{{ $t('reg.condOp') }}</span>
                             <span>{{ $t('reg.condValue') }}</span>
                             <span>{{ $t('reg.condResult') }}</span>
+                            <span>{{ $t('reg.condResultValue') }}</span>
+                            <span>{{ $t('reg.condResultUnit') }}</span>
                             <span></span>
                         </div>
                         <div v-for="(c, ci) in form.conditions" :key="`cd-${ci}`" class="reg-sub-row">
                             <el-select v-model="c.op" size="small" :disabled="condLocked">
                                 <el-option v-for="op in conditionOps" :key="`op-${op}`" :label="opLabel(op)" :value="op" />
                             </el-select>
-                            <el-input v-model="c.value" size="small" inputmode="decimal" :disabled="condLocked" @keydown.enter.prevent />
+                            <el-input
+                                v-model="c.value"
+                                size="small"
+                                inputmode="decimal"
+                                :disabled="condLocked"
+                                @input="(v) => onCondNumberInput(c, 'value', v)"
+                                @keydown.enter.prevent
+                            />
                             <el-input
                                 v-model="c.result"
                                 size="small"
                                 maxlength="40"
                                 :disabled="condLocked"
                                 :placeholder="$t('reg.condResultPh')"
+                                @keydown.enter.prevent
+                            />
+                            <el-input
+                                v-model="c.resultValue"
+                                size="small"
+                                inputmode="decimal"
+                                :disabled="condLocked"
+                                :placeholder="$t('reg.condResultValuePh')"
+                                @input="(v) => onCondNumberInput(c, 'resultValue', v)"
+                                @keydown.enter.prevent
+                            />
+                            <el-input
+                                v-model="c.resultUnit"
+                                size="small"
+                                maxlength="8"
+                                :disabled="condLocked"
+                                :placeholder="$t('reg.condResultUnitPh')"
                                 @keydown.enter.prevent
                             />
                             <button
@@ -305,52 +309,70 @@
                             <span v-else class="reg-sub-del is-placeholder"></span>
                         </div>
                     </div>
+                    <!-- v1.4.1.12（需求）：添加按钮独立一行、水平居中；锁定态不显示 -->
+                    <div v-if="!condLocked" class="reg-sub-addline">
+                        <button type="button" class="reg-sub-add" @click="addCondition">
+                            <font-awesome-icon icon="plus" />{{ $t('reg.condAdd') }}
+                        </button>
+                    </div>
                 </div>
 
 
                 <!--
                     v1.4.1.8（需求）：发生时间 / 起始时间 / 截止时间整组移到「发生对象」的上一行。
-                    这三项和「跟谁发生」是同一组事件要素，摆在一起填更顺；
+                    v1.4.1.12（需求）：新增「时长单位」跟在截止时间后面 ——
+                      桌面端四项同一行；移动端「发生时间 + 起始时间」一行、「截止时间 + 时长单位」一行。
+                    这四项和「跟谁发生」是同一组事件要素，摆在一起填更顺；
                     登记时间（编辑态只读）仍然跟着发生时间走。
                 -->
-                <div class="reg-cell reg-span-2">
-                    <span class="reg-cell-label">{{ $t('reg.fieldTime') }} <em>*</em></span>
-                    <el-date-picker
-                        v-model="form.occurredAt"
-                        type="datetime"
-                        class="reg-plain reg-date"
-                        :popper-class="datePopperClass"
-                        :clearable="false"
-                        :placeholder="$t('reg.fieldTime')"
-                    />
-                    <!-- 登记时间：提交时落库，只读展示，任何入口都不允许改 -->
-                    <span v-if="isEdit" class="reg-cell-hint">
-                        {{ $t('reg.fieldCreatedAt') }} {{ fmtTime(form.createdAt) }}
-                    </span>
-                </div>
-                <div class="reg-cell reg-span-2">
-                    <span class="reg-cell-label">{{ $t('reg.fieldStartAt') }}</span>
-                    <el-date-picker
-                        v-model="form.startAt"
-                        type="datetime"
-                        class="reg-plain reg-date"
-                        :popper-class="datePopperClass"
-                        clearable
-                        :placeholder="$t('reg.fieldOptional')"
-                    />
-                </div>
-                <div class="reg-cell reg-span-2">
-                    <span class="reg-cell-label">
-                        {{ $t('reg.fieldDueAt') }}<em v-if="isDuration">*</em>
-                    </span>
-                    <el-date-picker
-                        v-model="form.dueAt"
-                        type="datetime"
-                        class="reg-plain reg-date"
-                        :popper-class="datePopperClass"
-                        :clearable="!isDuration"
-                        :placeholder="isDuration ? $t('reg.fieldRequired') : $t('reg.fieldOptional')"
-                    />
+                <div class="reg-cell reg-span-6 reg-time-block">
+                    <div class="reg-time-grid">
+                        <div class="reg-time-cell">
+                            <span class="reg-cell-label">{{ $t('reg.fieldTime') }} <em>*</em></span>
+                            <el-date-picker
+                                v-model="form.occurredAt"
+                                type="datetime"
+                                class="reg-plain reg-date"
+                                :popper-class="datePopperClass"
+                                :clearable="false"
+                                :placeholder="$t('reg.fieldTime')"
+                            />
+                            <!-- 登记时间：提交时落库，只读展示，任何入口都不允许改 -->
+                            <span v-if="isEdit" class="reg-cell-hint">
+                                {{ $t('reg.fieldCreatedAt') }} {{ fmtTime(form.createdAt) }}
+                            </span>
+                        </div>
+                        <div class="reg-time-cell">
+                            <span class="reg-cell-label">{{ $t('reg.fieldStartAt') }}</span>
+                            <el-date-picker
+                                v-model="form.startAt"
+                                type="datetime"
+                                class="reg-plain reg-date"
+                                :popper-class="datePopperClass"
+                                clearable
+                                :placeholder="$t('reg.fieldOptional')"
+                            />
+                        </div>
+                        <div class="reg-time-cell">
+                            <span class="reg-cell-label">
+                                {{ $t('reg.fieldDueAt') }}<em v-if="isDuration">*</em>
+                            </span>
+                            <el-date-picker
+                                v-model="form.dueAt"
+                                type="datetime"
+                                class="reg-plain reg-date"
+                                :popper-class="datePopperClass"
+                                :clearable="!isDuration"
+                                :placeholder="isDuration ? $t('reg.fieldRequired') : $t('reg.fieldOptional')"
+                            />
+                        </div>
+                        <div class="reg-time-cell">
+                            <span class="reg-cell-label">{{ $t('reg.fieldDurationUnit') }}</span>
+                            <el-select v-model="form.durationUnit" class="reg-plain reg-full" :disabled="locked">
+                                <el-option v-for="u in durUnits" :key="`du-${u.value}`" :label="$t(u.label)" :value="u.value" />
+                            </el-select>
+                        </div>
+                    </div>
                 </div>
 
                 <!-- 发生人 / 关联人 -->
@@ -552,13 +574,36 @@ import UploadTargetDialog from '@/components/upload/UploadTargetDialog.vue';
 import { defaultUploadFolder, uploadOne, importUrlToBed } from '@/utils/uploadTarget';
 
 const VALUE_TYPES = [
-    { value: 'flow', label: 'reg.typeFlow' },
-    { value: 'stock', label: 'reg.typeStock' },
-    { value: 'count', label: 'reg.typeCount' },
-    { value: 'duration', label: 'reg.typeDuration' },
-    { value: 'ratio', label: 'reg.typeRatio' },
-    { value: 'price', label: 'reg.typePrice' },
+    { value: 'flow', label: 'reg.typeFlow', hint: 'reg.typeHintFlow' },
+    { value: 'stock', label: 'reg.typeStock', hint: 'reg.typeHintStock' },
+    { value: 'count', label: 'reg.typeCount', hint: 'reg.typeHintCount' },
+    { value: 'duration', label: 'reg.typeDuration', hint: 'reg.typeHintDuration' },
+    { value: 'ratio', label: 'reg.typeRatio', hint: 'reg.typeHintRatio' },
+    { value: 'price', label: 'reg.typePrice', hint: 'reg.typeHintPrice' },
 ];
+
+/**
+ * v1.4.1.12（需求）：时长单位六选一（默认「时」），落 reg_trackers.durationUnit。
+ * 与后端 REG_DUR_UNITS / DUR_UNIT_LABEL 一一对应。
+ */
+const DUR_UNITS = [
+    { value: '时', label: 'reg.durUnitHour' },
+    { value: '分', label: 'reg.durUnitMinute' },
+    { value: '秒', label: 'reg.durUnitSecond' },
+    { value: '天', label: 'reg.durUnitDay' },
+    { value: '月', label: 'reg.durUnitMonth' },
+    { value: '年', label: 'reg.durUnitYear' },
+];
+
+/** 时长单位 → 毫秒（与后端 DUR_UNIT_MS 同一套：月 30 天、年 365 天） */
+const DUR_UNIT_MS = {
+    时: 3600000,
+    分: 60000,
+    秒: 1000,
+    天: 86400000,
+    月: 2592000000,
+    年: 31536000000,
+};
 
 /** v1.3.5.8：性质（落 reg_trackers.direction） */
 const NATURES = [
@@ -592,6 +637,8 @@ const emptyForm = () => ({
     occurredAt: Date.now(),
     startAt: null,
     dueAt: null,
+    /* v1.4.1.12：时长单位（时 / 分 / 秒 / 天 / 月 / 年），默认「时」，跟随条目锁定 */
+    durationUnit: '时',
     subjectName: '',
     relatedName: '',
     placeName: '',
@@ -623,6 +670,7 @@ export default {
         return {
             form: emptyForm(),
             valueTypes: VALUE_TYPES,
+            durUnits: DUR_UNITS,
             natures: NATURES,
             conditionOps: CONDITION_OPS,
             saving: false,
@@ -636,8 +684,14 @@ export default {
             loading: false,
             locked: false,
             /**
+             * v1.4.1.12（需求）：描述 / 条件改为「条目上该字段为空即可设置」——
+             * 只看条目原来有没有值，不再看是不是第一次创建。
+             */
+            descLocked: false,
+            /**
              * v1.4.1.4（需求）：条目已定义过「条件判断」时，登记表单里的条件区块
              * 整段锁定不可编辑（要改去「条目管理 → 编辑」）。
+             * v1.4.1.12：条目上的条件被清空后自动解锁。
              */
             condLocked: false,
             /** 条目候选还没拉回来之前不联动，避免把编辑态的口径冲掉 */
@@ -682,22 +736,22 @@ export default {
         },
         /**
          * 本条登记的总数值（含子清单组）。
-         * 时长类型按「截止 - 起始（无起始用发生时间，再无用登记时间）」的天数打底，
-         * 与登记管理页 / 我的发布列表完全同一套口径。
+         * 时长类型按「截止 - 起始（无起始用发生时间，再无用登记时间）」换算，
+         * 单位取「时长单位」，与登记管理页 / 我的发布列表完全同一套口径。
          */
         totalValue() {
             const sub = this.subGroupTotal;
             if (this.isDuration) {
                 const due = this.form.dueAt ? new Date(this.form.dueAt).getTime() : 0;
-                if (!due) return Math.round(sub * 100) / 100;
+                if (!due) return Math.round(sub * 10000) / 10000;
                 const start = this.form.startAt ? new Date(this.form.startAt).getTime() : 0;
                 const occurred = this.form.occurredAt ? new Date(this.form.occurredAt).getTime() : 0;
                 const created = Number(this.form.createdAt) || 0;
                 const base = [start, occurred, created].find((t) => !!t) || 0;
-                if (!base) return Math.round(sub * 100) / 100;
-                /* v1.4.1.4：单位「时」按小时算、「天」按天算（与后端 durationUnitOf 一致） */
-                const per = String(this.form.unit || '') === '时' ? 3600000 : 86400000;
-                return Math.round(((due - base) / per + sub) * 100) / 100;
+                if (!base) return Math.round(sub * 10000) / 10000;
+                /* v1.4.1.12：按「时长单位」换算（时 / 分 / 秒 / 天 / 月 / 年，与后端 DUR_UNIT_MS 一致） */
+                const per = DUR_UNIT_MS[String(this.form.durationUnit || '')] || DUR_UNIT_MS['时'];
+                return Math.round(((due - base) / per + sub) * 10000) / 10000;
             }
             const qty = numOf(this.form.quantity) === 0 ? 1 : numOf(this.form.quantity);
             return Math.round((numOf(this.form.amount) * qty + sub) * 10000) / 10000;
@@ -705,9 +759,25 @@ export default {
         totalValueText() {
             return String(this.totalValue);
         },
+        /** v1.4.1.12（需求）：类型选择框下方的一句说明 */
+        typeHint() {
+            const hit = VALUE_TYPES.find((t) => t.value === String(this.form.valueType || ''));
+            return this.$t(hit ? hit.hint : 'reg.typeHintFlow');
+        },
+        /** 条件结果的展示文本：结果名 + 结果值 + 单位（与后端 condResultText 一致） */
+        condResultTextOf(c) {
+            const name = String((c && c.result) || '').trim();
+            if (!name) return '';
+            const raw = c.resultValue;
+            const hasVal = !(raw === undefined || raw === null || String(raw).trim() === '');
+            const val = hasVal ? String(Math.round(numOf(raw) * 10000) / 10000) : '';
+            const unit = String((c && c.resultUnit) || '').trim();
+            return `${name}${val}${unit}`;
+        },
         /**
          * 条件判断的即时结果：按顺序取**第一个**命中的（与后端 verdictOf 一致）。
          * v1.4.1.9（需求）：多条同时命中改为以第一组为准。
+         * v1.4.1.12：结果显示为「结果名 + 结果值 + 单位」。
          */
         verdictPreview() {
             const total = this.totalValue;
@@ -721,7 +791,7 @@ export default {
                 else if (c.op === '<=') ok = total <= v;
                 else if (c.op === '<') ok = total < v;
                 else if (c.op === '!=') ok = total !== v;
-                if (ok) return String(c.result).trim();
+                if (ok) return this.condResultTextOf(c);
             }
             return '';
         },
@@ -755,21 +825,20 @@ export default {
             this.syncAmountSign();
         },
         /**
-         * v1.4.1.1（需求）：类型选「时长」时，数值固定 0、单位固定「天」，
+         * v1.4.1.1（需求）：类型选「时长」时，主数值固定 0，
          * 切走时把用户原来的输入还原，不至于把别的类型的数值清掉。
+         * v1.4.1.12：时长的时间口径由独立的「时长单位」承担，
+         * 这里的「单位」恢复成业务单位（如 分 / 次），不再跟着类型改写。
          */
         'form.valueType'(next, prev) {
             if (!this.ready) return;
             if (next === 'duration' && prev !== 'duration') {
                 this._prevAmount = this.form.amount;
-                this._prevUnit = this.form.unit;
                 this.form.amount = '0';
-                this.form.unit = '天';
                 return;
             }
             if (prev === 'duration' && next !== 'duration') {
                 this.form.amount = this._prevAmount === undefined ? '' : this._prevAmount;
-                this.form.unit = this._prevUnit === undefined ? '' : this._prevUnit;
             }
         },
     },
@@ -861,10 +930,23 @@ export default {
              * 原来的 20 条上限（前端拦截 + 后端截断）一并去掉。
              * v1.4.1.11（需求）：默认条件改为 `>=`（比 `>` 更常用，避免漏掉「刚好等于」）。
              */
-            this.form.conditions.push({ op: '>=', value: '', result: '' });
+            this.form.conditions.push({ op: '>=', value: '', result: '', resultValue: '', resultUnit: '' });
         },
         removeCondition(i) {
             this.form.conditions.splice(i, 1);
+        },
+        /**
+         * v1.4.1.12（需求）：判断值 / 结果值只允许正负号 + 数字 + 最多 4 位小数。
+         * 输入过程中不强行补 0，只做非法字符剔除与小数位截断，避免打断手输。
+         */
+        onCondNumberInput(c, key, v) {
+            if (!c) return;
+            const neg = String(v || '').trim().startsWith('-');
+            let str = String(v === undefined || v === null ? '' : v).replace(/[^\d.]/g, '');
+            const dot = str.indexOf('.');
+            if (dot >= 0) str = `${str.slice(0, dot)}.${str.slice(dot + 1).replace(/\./g, '').slice(0, 4)}`;
+            const next = `${neg && str ? '-' : ''}${str}`;
+            if (next !== v) c[key] = next;
         },
         /** 运算符的展示名：等于 / 不等于这类给中文，符号类直接用符号 */
         opLabel(op) {
@@ -900,6 +982,8 @@ export default {
                     occurredAt: e.occurredAt ? new Date(e.occurredAt) : new Date(),
                     startAt: e.startAt ? new Date(e.startAt) : null,
                     dueAt: e.dueAt ? new Date(e.dueAt) : null,
+                    /* v1.4.1.12：时长单位跟着条目走（老数据没这一列时按「时」） */
+                    durationUnit: this.normDurUnit(tracker && tracker.durationUnit),
                     subjectName: e.subjectName || '',
                     relatedName: e.relatedName || '',
                     placeName: e.placeName || '',
@@ -921,9 +1005,12 @@ export default {
                         op: CONDITION_OPS.includes(String(c.op)) ? String(c.op) : '>=',
                         value: c.value === 0 || c.value ? String(c.value) : '',
                         result: String(c.result || ''),
+                        resultValue: c.resultValue === 0 || c.resultValue ? String(c.resultValue) : '',
+                        resultUnit: String(c.resultUnit || ''),
                     })),
                     unit: e.unit || (tracker ? tracker.unit : '') || '',
                     portion: e.portion || (tracker ? tracker.portion : '') || '',
+                    /* v1.4.1.12：币种输入框已移除，老记录保留原值（不再在表单里改） */
                     currency: e.currency ? String(e.currency) : 'NONE',
                     tags: Array.isArray(e.tags) ? e.tags.slice() : [],
                     /* v1.4.1.4：标记（后端 entryView 给 markerName） */
@@ -935,20 +1022,12 @@ export default {
                 /* 编辑态：口径本来就是这一条条目的，直接锁住，但不用条目的值覆盖记录里的快照 */
                 this.locked = !!this.form.trackerId;
                 /*
-                 * v1.4.1.8：时长记录的单位也归一到「时 / 天」——
-                 * 锁定态是下拉框，老数据写的是「小时 / h / hour」时下拉里没有对应项会显示空白。
-                 * 归一只是显示层，与后端 durationUnitOf 的判定完全一致，统计口径不变。
+                 * v1.4.1.12（需求）：描述 / 条件判断改为「条目上该字段为空即可在这里设置」。
+                 * 编辑态同样适用 —— 条目原本没描述 / 没条件，就还能补；
+                 * 一旦条目上已有值，整段锁定，要改去「条目管理 → 编辑条目」。
                  */
-                if (String(this.form.valueType || '') === 'duration') {
-                    const du = String(this.form.unit || '').trim().toLowerCase();
-                    this.form.unit = (du === '时' || du === '小时' || du === 'h' || du === 'hour' || du === 'hours') ? '时' : '天';
-                }
-                /*
-                 * v1.4.1.9（需求）：只要这条登记挂在**已存在的条目**上（= 不是第一次创建条目），
-                 * 条件区块就一律锁定。
-                 * v1.4.1.11：条件值只来自条目表（上面已按 tracker.conditions 回填）。
-                 */
-                this.condLocked = !!this.form.trackerId;
+                this.descLocked = !!this.form.trackerId && !!String(this.form.trackerDesc || '').trim();
+                this.condLocked = !!this.form.trackerId && this.form.conditions.length > 0;
                 /* v1.3.5.9：列表接口已经把附件解析成视图（含缩略图），直接放进缓存 */
                 for (const a of Array.isArray(e.attachmentViews) ? e.attachmentViews : []) {
                     if (a && a.fileId) this.attachMap[a.fileId] = a;
@@ -1078,6 +1157,7 @@ export default {
             this.locked = false;
             /* v1.4.1.2：条目名改成一条新条目时，不把上一条的描述带过去 */
             this.form.trackerDesc = '';
+            this.descLocked = false;
             /* v1.4.1.4：换成新条目 → 条件区块解锁并清空（条件属于条目，不跟着名字走） */
             this.condLocked = false;
             this.form.conditions = [];
@@ -1087,6 +1167,7 @@ export default {
             if (!name) {
                 this.form.trackerId = '';
                 this.locked = false;
+                this.descLocked = false;
                 this.condLocked = false;
                 this.form.conditions = [];
                 return;
@@ -1100,12 +1181,18 @@ export default {
             this.locked = false;
             /* v1.4.1.2：同上 —— 解除锁定即视为新条目，描述重新输入 */
             this.form.trackerDesc = '';
+            this.descLocked = false;
             /* v1.4.1.4：同上 —— 新条目条件重新定义 */
             this.condLocked = false;
             this.form.conditions = [];
         },
+        /** v1.4.1.12：时长单位归一（非法 / 空 →「时」，与后端 normDurUnit + 默认值一致） */
+        normDurUnit(v) {
+            const s = String(v === undefined || v === null ? '' : v).trim();
+            return ['时', '分', '秒', '天', '月', '年'].includes(s) ? s : '时';
+        },
         /**
-         * 选中已有条目 → 类型 / 单位 / 分母全部锁定，使用该条目已定的口径。
+         * 选中已有条目 → 类型 / 单位 / 分母 / 时长单位全部锁定，使用该条目已定的口径。
          * （需求：选到已有条目时不许在表单里自定义，要改去「条目管理」改根源）
          */
         applyTracker(t) {
@@ -1116,33 +1203,30 @@ export default {
             /* v1.3.5.9：性质不再跟随条目（它是每条登记自己的事） */
             this.form.unit = t.unit || '';
             this.form.portion = t.portion || '';
-            /* v1.4.1.2：描述是条目自己的字段，选到条目就跟着回填（输入框同时置为只读） */
+            /* v1.4.1.12：时长单位跟随条目 */
+            this.form.durationUnit = this.normDurUnit(t.durationUnit);
+            /*
+             * v1.4.1.12（需求）：描述 = 条目上没值就能在这里补，有值才只读回填。
+             */
             this.form.trackerDesc = String(t.desc || '');
+            this.descLocked = !!String(t.desc || '').trim();
             /*
              * v1.4.1.4（需求）：条目已定义过条件判断 → 回填并锁定。
              * 条件已经不是「这一条登记」的事，而是条目的口径，所以不能在这里改。
-             * v1.4.1.9（需求）：只有**第一次创建条目**时才能设置条件判断 ——
-             * 只要选到的是已存在的条目（不管它有没有条件），整段一律锁定，
-             * 要改请去「登记管理 → 条目管理 → 编辑条目」。
+             * v1.4.1.12（需求）：条目上没有条件时，这里重新可编辑（不再是「非首次创建一律锁死」）。
              */
             const conds = Array.isArray(t.conditions) ? t.conditions : [];
             this.form.conditions = conds.map((c) => ({
                 op: CONDITION_OPS.includes(String(c.op)) ? String(c.op) : '>=',
                 value: c.value === 0 || c.value ? String(c.value) : '',
                 result: String(c.result || ''),
+                resultValue: c.resultValue === 0 || c.resultValue ? String(c.resultValue) : '',
+                resultUnit: String(c.resultUnit || ''),
             }));
-            this.condLocked = true;
-            /* v1.4.1.1：时长类型条目的数值固定 0；单位以条目定义为口径 */
-            /*
-             * v1.4.1.8（需求）：单位也要跟随条目锁定 ——
-             * 上一版这里无条件写死「天」，条目里定的是「时」也会被改掉，
-             * 于是「锁定」只锁了控件、没锁住口径。现在优先用条目的单位
-             * （只认「时」「天」两种，条目没定义或不合法才回落「天」）。
-             */
+            this.condLocked = conds.length > 0;
+            /* v1.4.1.1：时长类型条目的主数值固定 0；时间口径以条目的时长单位为准 */
             if (String(this.form.valueType || '') === 'duration') {
                 this.form.amount = '0';
-                const tu = String(t.unit || '').trim();
-                this.form.unit = (tu === '时' || tu === '天') ? tu : '天';
             }
             this.locked = true;
         },
@@ -1506,6 +1590,8 @@ export default {
                     direction: Number(this.form.direction) || 0,
                     unit: trimText(this.form.unit),
                     portion: trimText(this.form.portion),
+                    /* v1.4.1.12：时长单位统一落 reg_trackers（跟随条目锁定） */
+                    durationUnit: this.form.durationUnit || '时',
                     instanceId: this.instanceId || '',
                     title: trimText(this.form.title),
                     event: trimText(this.form.event),
@@ -1533,8 +1619,13 @@ export default {
                     conditions: (this.form.conditions || [])
                         .map((c) => ({
                             op: CONDITION_OPS.includes(String(c.op)) ? String(c.op) : '>=',
-                            value: numOf(c.value),
+                            value: Math.round(numOf(c.value) * 10000) / 10000,
                             result: trimText(c.result),
+                            /* v1.4.1.12：结果值可为空（空 = 列表里只显示结果名）；有值保留 4 位小数 */
+                            resultValue: String(c.resultValue === undefined || c.resultValue === null ? '' : c.resultValue).trim() === ''
+                                ? null
+                                : Math.round(numOf(c.resultValue) * 10000) / 10000,
+                            resultUnit: trimText(c.resultUnit),
                         }))
                         .filter((c) => !!c.result),
                 };
@@ -1665,6 +1756,30 @@ export default {
 .reg-span-3 { grid-column: span 3; }
 .reg-span-2 { grid-column: span 2; }
 
+/*
+ * v1.4.1.12（需求）：发生时间 / 起始时间 / 截止时间 / 时长单位四项同一行。
+ * 六列栅格放不下四等分，所以在整行单元格里再开一个四列内网格；
+ * 单元格自身的内边距交给内网格，边框用左边线补齐，视觉上仍是同一张表。
+ */
+.reg-time-block {
+    padding: 0;
+}
+.reg-time-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    min-width: 0;
+}
+.reg-time-cell {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    padding: 6px 10px 8px;
+}
+.reg-time-cell + .reg-time-cell {
+    border-left: 1px solid var(--el-border-color-lighter);
+}
+
 .reg-cell-label {
     font-size: 12px;
     line-height: 16px;
@@ -1684,6 +1799,14 @@ export default {
     font-size: 11px;
     color: var(--el-text-color-placeholder);
     font-variant-numeric: tabular-nums;
+}
+
+/* v1.4.1.12：类型选择框下方的一句说明（长句允许换行，不省略） */
+.reg-type-hint {
+    white-space: normal;
+    line-height: 15px;
+    overflow: visible;
+    text-overflow: clip;
 }
 
 .reg-full {
@@ -1966,6 +2089,15 @@ export default {
     border-color: var(--el-color-primary);
     color: var(--el-color-primary);
 }
+/* v1.4.1.12（需求）：「添加子项 / 添加判断」独立一行、水平居中 */
+.reg-sub-addline {
+    display: flex;
+    justify-content: center;
+    padding: 8px 0 2px;
+}
+.reg-sub-addline .reg-sub-add {
+    margin-left: 0;
+}
 .reg-sub-hint {
     margin: 0;
     font-size: 11px;
@@ -1995,7 +2127,11 @@ export default {
     border-bottom: 1px solid var(--el-border-color-lighter);
 }
 .reg-cond-table .reg-sub-row {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, 2fr) 30px;
+    /*
+     * v1.4.1.12（需求）：条件行加「结果名 / 结果值 / 单位」三列。
+     * 顺序：条件 · 判断值 · 结果名 · 结果值 · 单位 · 删除。
+     */
+    grid-template-columns: minmax(0, 0.75fr) minmax(0, 0.9fr) minmax(0, 1.5fr) minmax(0, 0.9fr) minmax(0, 0.7fr) 30px;
 }
 .reg-sub-row--head {
     padding: 4px 0;
@@ -2068,7 +2204,12 @@ export default {
         gap: 5px;
     }
     .reg-cond-table .reg-sub-row {
-        grid-template-columns: minmax(0, 0.9fr) minmax(0, 1fr) minmax(0, 1.4fr) 26px;
+        /*
+         * v1.4.1.12（需求）：移动端「条件」列缩短到刚好放下选项值（>= / != 这类两字符），
+         * 「单位」列也短一点，把宽度让给结果名。
+         */
+        grid-template-columns: 52px minmax(0, 0.85fr) minmax(0, 1.25fr) minmax(0, 0.85fr) 44px 26px;
+        gap: 4px;
     }
 }
 
@@ -2123,11 +2264,31 @@ export default {
     color: var(--el-text-color-secondary);
 }
 
-/* 窄屏：两列 / 三列并排会让输入框只剩几十像素，统一改成整行 */
+/* 窄屏：保留两列（3+3 = 一行两项），只有整行项继续占满 */
 @media (max-width: 560px) {
+    /*
+     * v1.4.1.12（需求）：移动端按「两项一行」排 ——
+     *   类型 + 性质 / 主数值 + 份量 / 单位 + 分母 / 发生对象 + 关联对象。
+     * 原来这里把所有 span-3、span-2 都改成整行，才变成一项一行。
+     */
     .reg-span-3,
     .reg-span-2 {
-        grid-column: span 6;
+        grid-column: span 3;
+    }
+
+    /* 时间组：发生时间 + 起始时间 / 截止时间 + 时长单位 */
+    .reg-time-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .reg-time-cell {
+        padding: 6px 8px 8px;
+    }
+    .reg-time-cell:nth-child(3) {
+        border-left: 0;
+        border-top: 1px solid var(--el-border-color-lighter);
+    }
+    .reg-time-cell:nth-child(4) {
+        border-top: 1px solid var(--el-border-color-lighter);
     }
 
     /*

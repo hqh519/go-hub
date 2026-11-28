@@ -38,6 +38,8 @@ const PAGE_NAMES = {
     '/memo': '记事管理',
     /* v1.3.7（需求）：登记管理页也纳入 {pagename} */
     '/reg': '登记管理',
+    /* v1.4.1.12（需求）：登记提交页 /reg/new 单独给名字 */
+    '/reg/new': '添加登记',
     /* v1.4.0：文章 / 待办两个新板块，以及一直漏着的使用文档页 */
     '/article': '文章管理',
     '/todo': '待办管理',
@@ -55,6 +57,8 @@ function pageNameOf(path) {
     if (path.indexOf('/article/edit/') === 0) return '文章编辑';
     if (path.indexOf('/article/') === 0) return '文章管理';
     if (path.indexOf('/todo/') === 0) return '待办管理';
+    /* v1.4.1.12：登记编辑页与提交页同属「添加 / 编辑登记」这一类，别留空 */
+    if (path.indexOf('/reg/edit/') === 0) return '编辑登记';
     return '';
 }
 

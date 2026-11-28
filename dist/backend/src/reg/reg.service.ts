@@ -40,8 +40,40 @@ export const REG_VALUE_TYPES = ['stock', 'flow', 'count', 'duration', 'ratio', '
 export const REG_CURRENCIES = ['', 'CNY', 'USD'];
 /** 横轴可选的四个时间字段 */
 export const REG_AXIS_X = ['occurredAt', 'startAt', 'dueAt', 'createdAt'];
-/** 纵轴：数值 = Σ(金额×份量)；份量 = Σ(份量) */
-export const REG_AXIS_Y = ['value', 'quantity'];
+/** 纵轴：数值 = Σ(金额×份量)；份量 = Σ(份量)；时长 = Σ(截止 − 起始，按选定单位) */
+export const REG_AXIS_Y = ['value', 'quantity', 'duration'];
+
+/**
+ * v1.4.1.12（需求）：时长单位统一为六种 —— 时 / 分 / 秒 / 天 / 月 / 年。
+ * 月按 30 天、年按 365 天折算（固定口径，避免不同月份长度让同一段时长忽大忽小）。
+ */
+export const REG_DUR_UNITS = ['时', '分', '秒', '天', '月', '年'];
+
+/** 每个时长单位对应多少毫秒 */
+const DUR_UNIT_MS: Record<string, number> = {
+  时: 3600000,
+  分: 60000,
+  秒: 1000,
+  天: 86400000,
+  月: 2592000000,
+  年: 31536000000,
+};
+
+/** 时长单位的展示名（列表里写「90 分钟」而不是「90 分」） */
+const DUR_UNIT_LABEL: Record<string, string> = {
+  时: '小时',
+  分: '分钟',
+  秒: '秒',
+  天: '天',
+  月: '个月',
+  年: '年',
+};
+
+/** 入库归一：非法 / 空 → 返回空串（由调用方决定回落值） */
+function normDurUnit(v: unknown): string {
+  const s = String(v === undefined || v === null ? '' : v).trim();
+  return REG_DUR_UNITS.includes(s) ? s : '';
+}
 
 /** v1.3.5.7：所有文本字段一律去首尾空格（表单 / CSV 导入 / 接口三种入口都盖到） */
 function text(v: unknown, max = 120): string {
@@ -98,6 +130,13 @@ export interface RegCondition {
   op: string;
   value: number;
   result: string;
+  /**
+   * v1.4.1.12（需求）：结果值 / 结果单位 ——
+   * 列表里的结果按「结果名 + 结果值 + 单位」拼（如 奖励 + 5 + 元 = 奖励5元）。
+   * 结果值为空时不拼数字，结果名为空时整条不显示。
+   */
+  resultValue?: number | null;
+  resultUnit?: string;
 }
 
 /** 条件判断支持的六种比较 */
@@ -139,11 +178,23 @@ function normConditions(raw: unknown): RegCondition[] {
    * v1.4.1.9（需求：条件判断组可添加无限数量）：
    * 去掉原来的 20 条截断 —— 表单里加多少条，落库就是多少条。
    */
-  return arr.map((c: any) => ({
-    op: REG_CONDITION_OPS.includes(String(c?.op || '')) ? String(c.op) : '>',
-    value: num(c?.value, 0),
-    result: text(c?.result, 40),
-  })).filter((c) => !!c.result);
+  return arr.map((c: any) => {
+    /*
+     * v1.4.1.12（需求）：判断值 / 结果值都支持正负与最多 4 位小数。
+     * 结果值留空（'' / null / undefined）保存为 null —— 与「结果值 = 0」区分开，
+     * 列表拼接时才知道该不该带这个数字。
+     */
+    const rawResultValue = c?.resultValue;
+    const hasResultValue = !(rawResultValue === undefined || rawResultValue === null || String(rawResultValue).trim() === '');
+    const rv = hasResultValue ? Math.round(num(rawResultValue, 0) * 10000) / 10000 : null;
+    return {
+      op: REG_CONDITION_OPS.includes(String(c?.op || '')) ? String(c.op) : '>',
+      value: Math.round(num(c?.value, 0) * 10000) / 10000,
+      result: text(c?.result, 40),
+      resultValue: rv,
+      resultUnit: text(c?.resultUnit, 8),
+    };
+  }).filter((c) => !!c.result);
 }
 
 /** 读库时解析（老数据是空串 / 非法 JSON → 空数组） */
@@ -166,11 +217,26 @@ function subQtyOf(list: RegSubGroup[]): number {
 }
 
 /**
+ * v1.4.1.12（需求）：条件结果的展示文本 = 结果名 + 结果值 + 单位。
+ *   · 结果名必填（空则该条件整条不参与，normConditions 里已过滤）；
+ *   · 结果值 / 单位为空就不拼，例：奖励 + 5 + 元 →「奖励5元」。
+ */
+function condResultText(c: RegCondition): string {
+  const name = String(c?.result || '').trim();
+  if (!name) return '';
+  const hasValue = c?.resultValue !== undefined && c?.resultValue !== null && Number.isFinite(Number(c.resultValue));
+  const val = hasValue ? String(Math.round(Number(c.resultValue) * 10000) / 10000) : '';
+  const unit = String(c?.resultUnit || '').trim();
+  return `${name}${val}${unit}`;
+}
+
+/**
  * 判定：按顺序取**第一个**命中的（v1.4.1.9 需求：多条命中以第一组为准）。
  *
  * 之前是「最后一个命中覆盖」，条件从上到下越写越严格时，最终的结论会落到
  * 最宽松的那一条上；改成第一组后，规则从上到下就是「先命中先定论」，
  * 与表单里「条件 1 / 条件 2 …」的阅读顺序一致。
+ * v1.4.1.12：返回值改为「结果名 + 结果值 + 单位」拼好的展示文本。
  */
 function verdictOf(total: number, list: RegCondition[]): string {
   for (const c of list || []) {
@@ -182,7 +248,7 @@ function verdictOf(total: number, list: RegCondition[]): string {
     else if (c.op === '<=') ok = total <= v;
     else if (c.op === '<') ok = total < v;
     else if (c.op === '!=') ok = total !== v;
-    if (ok) return c.result;
+    if (ok) return condResultText(c);
   }
   return '';
 }
@@ -283,6 +349,11 @@ export interface RegEntryInput {
   /** v1.3.5.7：分母（复合单位 `/` 之后的部分） */
   portion?: string;
   unitKind?: string;
+  /**
+   * v1.4.1.12（需求）：时长单位（时 / 分 / 秒 / 天 / 月 / 年）——
+   * 与「类型 / 单位 / 分母 / 描述 / 条件判断」一样统一落 reg_trackers，跟随条目锁定。
+   */
+  durationUnit?: string;
   precision?: number;
   scene?: string;
   /** 预留字段（P3 未启用）：预算额度（0 = 不设） */
@@ -389,8 +460,23 @@ export class RegService {
       const patch: Record<string, unknown> = {};
       if (input.scene !== undefined) patch.scene = String(input.scene).slice(0, 24);
       /*
+       * v1.4.1.12（需求）：「单位 / 分母 / 时长单位」也是条目的字段，
+       * 条目上还空着时，用这次表单填的值补上（不为空则以条目为准，表单里本来就是锁定态）。
+       * 这样「条目 / 类型 / 单位 / 分母 / 描述 / 条件判断」六项都只有 reg_trackers 一个真源，
+       * 不会出现「第一次创建时填了、之后无处可填」的半截状态。
+       */
+      if (!String(existed.unit || '').trim() && text(input.unit, 24)) patch.unit = text(input.unit, 24);
+      if (!String(existed.portion || '').trim() && text(input.portion, 32)) patch.portion = text(input.portion, 32);
+      if (String(existed.valueType || '') === 'duration'
+        && !normDurUnit((existed as any).durationUnit)
+        && normDurUnit(input.durationUnit)) {
+        patch.durationUnit = normDurUnit(input.durationUnit);
+      }
+      /*
        * v1.4.1.2：描述跟着条目走。已有条目以条目上的描述为准（表单里是锁定态），
        * 只有条目原本没描述、而这次表单填了，才补写进去 —— 不覆盖用户已有内容。
+       * v1.4.1.12（需求）：改为「条目该字段为空即可在登记表单里设置」，
+       * 不再是「只有第一次创建条目时可设置」。
        */
       const descIn = text(input.trackerDesc, 500);
       if (descIn && !String(existed.desc || '').trim()) patch.desc = descIn;
@@ -398,6 +484,8 @@ export class RegService {
        * v1.4.1.4：条目第一次定义「条件判断」时，把它写到条目上 ——
        * 之后同一条目再登记，条件区块就锁定不可改，只能去条目管理里改。
        * 已有条件时不覆盖（表单里本来就是锁定态）。
+       * v1.4.1.12（需求）：判断口径同样是「条目该字段为空」即可写，
+       * 所以条目上的条件一旦被清空，登记表单里又能重新设定。
        */
       if (input.conditions !== undefined && !parseConditions((existed as any).conditions).length) {
         const rules = normConditions(input.conditions);
@@ -425,6 +513,8 @@ export class RegService {
         desc: text(input.trackerDesc, 500),
         /* v1.4.1.4：新建条目时，表单里写的条件判断就是条目的条件定义 */
         conditions: JSON.stringify(normConditions(input.conditions)),
+        /* v1.4.1.12：时长单位随条目落库（非时长类型也存，默认「时」，将来改类型不用再补） */
+        durationUnit: normDurUnit(input.durationUnit) || '时',
       },
     });
     return { row, locked: false };
@@ -442,6 +532,8 @@ export class RegService {
     input: {
       name?: string; valueType?: string; unit?: string; portion?: string;
       scene?: string; note?: string; precision?: number; desc?: string;
+      /** v1.4.1.12：时长单位（时 / 分 / 秒 / 天 / 月 / 年），只在类型=时长时有意义 */
+      durationUnit?: string;
       /** v1.4.1.4：条目的条件判断（条目管理里改，改完影响之后所有登记） */
       conditions?: RegCondition[] | string;
     },
@@ -474,12 +566,23 @@ export class RegService {
         ...(input.note === undefined ? {} : { note: String(input.note).slice(0, 200) }),
         /* v1.4.1.2：条目描述（登记设置 → 条目编辑里改） */
         ...(input.desc === undefined ? {} : { desc: String(input.desc).trim().slice(0, 500) }),
+        /* v1.4.1.12：时长单位（空 / 非法值保留原值，避免误清） */
+        ...(normDurUnit(input.durationUnit) ? { durationUnit: normDurUnit(input.durationUnit) } : {}),
         /* v1.4.1.4：条件判断（条目编辑里增删改；空数组 = 清空，之后的登记恢复可编辑） */
         ...(input.conditions === undefined ? {} : { conditions: JSON.stringify(normConditions(input.conditions)) }),
         ...(input.precision === undefined ? {} : { precision: Math.max(0, Math.min(6, Math.round(num(input.precision, 2)))) }),
       },
     });
-    return { id: row.id, name: row.name, unit: row.unit, portion: row.portion, valueType: row.valueType, desc: row.desc, conditions: parseConditions((row as any).conditions) };
+    return {
+      id: row.id,
+      name: row.name,
+      unit: row.unit,
+      portion: row.portion,
+      valueType: row.valueType,
+      desc: row.desc,
+      durationUnit: (row as any).durationUnit,
+      conditions: parseConditions((row as any).conditions),
+    };
   }
 
   /**
@@ -573,7 +676,7 @@ export class RegService {
         where: where as any,
         include: {
           /* v1.4.1.10：条件判断改从条目表取（列表卡片的 verdict 也按条目条件算） */
-          tracker: { select: { id: true, name: true, valueType: true, unit: true, portion: true, conditions: true } },
+          tracker: { select: { id: true, name: true, valueType: true, unit: true, portion: true, conditions: true, durationUnit: true } },
           tagLinks: { select: { tag: { select: { name: true } } } },
           markers: { select: { marker: { select: { name: true } } } },
         },
@@ -619,7 +722,7 @@ export class RegService {
       where: { trackerId: { in: ids }, owner: String(owner || ''), instanceId, deletedAt: null, occurredAt: { lte: new Date(latest) } },
       orderBy: { occurredAt: 'desc' },
       take: 1000,
-      select: { id: true, trackerId: true, occurredAt: true, amount: true, quantity: true, subGroups: true, tracker: { select: { unit: true, portion: true } } },
+      select: { id: true, trackerId: true, occurredAt: true, amount: true, quantity: true, subGroups: true, tracker: { select: { unit: true, portion: true, durationUnit: true } } },
     });
     for (const r of rows) {
       const at = (r.occurredAt as Date).getTime();
@@ -652,10 +755,11 @@ export class RegService {
      * 即便将来被外部写入脏数据，也不会影响判定结果。
      */
     const conditions = tracker && Array.isArray((tracker as any).conditions) ? (tracker as any).conditions : [];
-    const durationDays = this.durationDaysOf(r);
-    /* 总数值：时长按「截止 - 起始」的天数打底，其余按 数值×份量 —— 两种情况都再加子清单组 */
+    const durationValue = this.durationValueOf(r);
+    const durUnit = this.durationUnitOf(r);
+    /* 总数值：时长按「截止 - 起始」换算成条目时长单位，其余按 数值×份量 —— 两种情况都再加子清单组 */
     const total = String(tracker?.valueType || '') === 'duration'
-      ? durationDays
+      ? durationValue
       : num(r.amount) * (r.quantity === 0 ? 1 : num(r.quantity, 1)) + subTotalOf(subGroups);
     return {
       ...r,
@@ -673,14 +777,18 @@ export class RegService {
       attachments: ids,
       subGroups,
       conditions,
-      /** v1.4.1.3：本条登记的总数值（含子清单组；时长按条目单位取小时 / 天数） */
+      /** v1.4.1.3：本条登记的总数值（含子清单组；时长按条目时长单位换算） */
       total: Math.round(total * 10000) / 10000,
-      /** v1.4.1.3：时长数值（单位见 durationUnit；非时长类型也算，前端按需用） */
-      durationDays,
-      /** v1.4.1.4：时长单位 ——「小时」/「天」（非时长类型按条目单位原样给） */
-      durationUnit: String(tracker?.valueType || '') === 'duration'
-        ? (this.durationUnitOf(r) === 'hour' ? '小时' : '天')
-        : '',
+      /** v1.4.1.12：时长数值（单位见 durationUnit / durationUnitLabel；非时长类型也算，前端按需用） */
+      durationValue,
+      /** 兼容旧字段名（v1.4.1.4 的 durationDays，含义已变成「按条目时长单位换算后的值」） */
+      durationDays: durationValue,
+      /** v1.4.1.12：时长单位代码（时 / 分 / 秒 / 天 / 月 / 年） */
+      durationUnit: durUnit,
+      /** v1.4.1.12：时长单位展示名（小时 / 分钟 / 秒 / 天 / 个月 / 年） */
+      durationUnitLabel: this.durationUnitLabel(durUnit),
+      /** v1.4.1.12：有截止时间才在列表里显示「| 时长」（没有就无从计算） */
+      hasDue: !!r.dueAt,
       /** v1.4.1.4：本条登记的标记名称（空 = 未设置） */
       markerName: String((Array.isArray(r.markers) ? r.markers[0]?.marker?.name : '') || ''),
       /** v1.4.1.3：条件判断命中的结果（没有规则 / 没命中 → 空串） */
@@ -702,7 +810,7 @@ export class RegService {
     const row = await prisma.regEntry.findFirst({
       where: { id: String(id || ''), owner: String(owner || '') },
       include: {
-        tracker: { select: { id: true, name: true, valueType: true, unit: true, portion: true, desc: true, conditions: true } },
+        tracker: { select: { id: true, name: true, valueType: true, unit: true, portion: true, desc: true, conditions: true, durationUnit: true } },
         tagLinks: { select: { tag: { select: { name: true } } } },
         markers: { select: { marker: { select: { name: true } } } },
       },
@@ -955,7 +1063,7 @@ export class RegService {
     const rows = await prisma.regEntry.findMany({
       where: { owner: String(owner || ''), instanceId: String(instanceId || ''), deletedAt: null },
       include: {
-        tracker: { select: { name: true, valueType: true, unit: true, portion: true } },
+        tracker: { select: { name: true, valueType: true, unit: true, portion: true, durationUnit: true } },
       },
       orderBy: [{ occurredAt: 'desc' }, { createdAt: 'desc' }],
     });
@@ -1018,29 +1126,53 @@ export class RegService {
    * v1.4.1.3：子清单组的数值也按天加到时长上（与前面「一起计算」的口径一致）。
    */
   /**
-   * v1.4.1.4（需求）：时长条目的单位只允许「时」「天」——
-   *   · 单位「时」→ 截止 − 起始按**小时**算；
-   *   · 单位「天」（含老的其它写法）→ 按**天**算。
-   * 旧条目单位可能是空或「天」，一律当天处理，保证升级前后数值不变。
+   * v1.4.1.12（需求）：时长单位来自**条目**（reg_trackers.durationUnit），六选一。
+   * 兜底顺序：
+   *   ① 条目上的 durationUnit（时 / 分 / 秒 / 天 / 月 / 年）；
+   *   ② 老数据没有这个字段时，沿用 v1.4.1.4 的口径 —— unit 是「时 / 小时 / h」按小时，
+   *      其余按天（老版本 duration 的 unit 存的就是时间单位）；
+   *   ③ 都没有 →「时」（与表单默认值一致）。
    */
-  private durationUnitOf(r: any): 'hour' | 'day' {
-    const u = String(r?.tracker?.unit || '').trim();
-    return u === '时' || u === '小时' || u === 'h' || u === 'hour' || u === 'hours' ? 'hour' : 'day';
+  private durationUnitOf(r: any): string {
+    const t = r?.tracker || {};
+    const du = normDurUnit((t as any).durationUnit);
+    if (du) return du;
+    const u = String(t.unit || '').trim();
+    if (u === '时' || u === '小时' || u === 'h' || u === 'hour' || u === 'hours') return '时';
+    return u ? '天' : '时';
   }
 
-  private durationDaysOf(r: any): number {
+  /** 时长单位的展示名（小时 / 分钟 / 秒 / 天 / 个月 / 年） */
+  private durationUnitLabel(unit: string): string {
+    return DUR_UNIT_LABEL[unit] || DUR_UNIT_LABEL['时'];
+  }
+
+  /**
+   * 时长数值（以 unit 为单位）：截止 − 起始；没有起始减发生时间，再没有减登记时间。
+   * 子清单组的数值也按同一单位加到时长上（与「一起计算」的口径一致）。
+   * v1.4.1.12：原来只支持「时 / 天」，现在按条目的 durationUnit 六选一换算；
+   * 统计页手动选单位时传 override，覆盖条目的设定（只影响这一次统计）。
+   */
+  private durationValueOf(r: any, override?: string): number {
     const subs = parseSubGroups(r.subGroups);
-    const extra = subTotalOf(subs);
+    /*
+     * v1.4.1.12：子项数值是按「条目自己的时长单位」填的（例如条目是「天」，
+     * 子项写 1 就是 1 天）。统计页手动换单位时，差值会按新单位重算，
+     * 子项这一份也必须一起换算，否则会出现「120 小时 + 1 = 121」这种串单位。
+     */
+    const nativeUnit = this.durationUnitOf(r);
+    const unit = normDurUnit(override) || nativeUnit;
+    const per = DUR_UNIT_MS[unit] || DUR_UNIT_MS['时'];
+    const nativePer = DUR_UNIT_MS[nativeUnit] || DUR_UNIT_MS['时'];
+    const extra = subTotalOf(subs) * (nativePer / per);
     const due = r?.dueAt ? new Date(r.dueAt).getTime() : NaN;
-    if (!Number.isFinite(due)) return Math.round(extra * 100) / 100;
+    if (!Number.isFinite(due)) return Math.round(extra * 10000) / 10000;
     const start = r?.startAt ? new Date(r.startAt).getTime() : NaN;
     const occurred = r?.occurredAt ? new Date(r.occurredAt).getTime() : NaN;
     const created = r?.createdAt ? new Date(r.createdAt).getTime() : NaN;
     const base = [start, occurred, created].find((t) => Number.isFinite(t));
-    if (!Number.isFinite(base as number)) return Math.round(extra * 100) / 100;
-    /* v1.4.1.4：按条目单位换算 —— 「时」除以 3600000，「天」除以 86400000 */
-    const per = this.durationUnitOf(r) === 'hour' ? 3600000 : 86400000;
-    return Math.round(((due - (base as number)) / per + extra) * 100) / 100;
+    if (!Number.isFinite(base as number)) return Math.round(extra * 10000) / 10000;
+    return Math.round(((due - (base as number)) / per + extra) * 10000) / 10000;
   }
 
   /**
@@ -1074,11 +1206,18 @@ export class RegService {
     /** v1.3.5.8：横轴 / 纵轴 / 图例 */
     axisX?: string;
     axisY?: string;
+    /**
+     * v1.4.1.12（需求）：数据源切「时长」时选定的时长单位（时 / 分 / 秒 / 天 / 月 / 年）。
+     * 留空 = 每条记录按自己条目的时长单位算（混用时不挂单位）。
+     */
+    durUnit?: string;
     legends?: RegLegendInput[] | string;
   }) {
     const instanceId = String(q.instanceId || '');
     const axisX = this.axisField(q.axisX);
     const axisY = REG_AXIS_Y.includes(String(q.axisY || '')) ? String(q.axisY) : 'value';
+    /* v1.4.1.12：用户在「数据源」里手动选的时长单位（只影响这一次统计） */
+    const durUnitOverride = normDurUnit(q.durUnit);
     const bucket = ['day', 'week', 'month', 'quarter', 'year'].includes(String(q.bucket || '')) ? String(q.bucket) : 'month';
 
     const baseWhere: Record<string, unknown> = { instanceId, deletedAt: null };
@@ -1130,13 +1269,21 @@ export class RegService {
     }
     const hasDefaultExtra = Object.keys(defaultWhere).length !== Object.keys(totalWhere).length;
 
-    /* v1.4.1.1（需求）：统计类型选「时长」时，所有数值改按「截止 - 起始」的天数算 */
-    const durationMode = type === 'duration';
+    /*
+     * v1.4.1.1（需求）：统计类型选「时长」时，所有数值改按「截止 - 起始」算。
+     * v1.4.1.12（需求）：数据源切到「时长」时同样走这一套（与类型无关），
+     * 单位按选定的时长单位换算；没选时按每条记录自己条目的时长单位。
+     */
+    const durationMode = type === 'duration' || axisY === 'duration';
+    /** 统一的取数口径：时长 / 份量 / 数值，三处（卡片 / 图表 / 派生）共用一份 */
+    const measure = (r: any) => (durationMode
+      ? this.durationValueOf(r, durUnitOverride)
+      : this.metricOf(r, axisY));
 
     const rows = await prisma.regEntry.findMany({
       where: defaultWhere as any,
       include: {
-        tracker: { select: { id: true, name: true, valueType: true, unit: true, portion: true } },
+        tracker: { select: { id: true, name: true, valueType: true, unit: true, portion: true, durationUnit: true } },
         tagLinks: { select: { tag: { select: { name: true } } } },
       },
       orderBy: { occurredAt: 'asc' },
@@ -1146,7 +1293,7 @@ export class RegService {
       ? await prisma.regEntry.findMany({
         where: totalWhere as any,
         include: {
-          tracker: { select: { id: true, name: true, valueType: true, unit: true, portion: true } },
+          tracker: { select: { id: true, name: true, valueType: true, unit: true, portion: true, durationUnit: true } },
           tagLinks: { select: { tag: { select: { name: true } } } },
         },
         orderBy: { occurredAt: 'asc' },
@@ -1172,7 +1319,7 @@ export class RegService {
     /* v1.4.1.4：时长统计的单位（时 / 天）—— 混用时不挂单位 */
     const durUnits = new Set<string>();
     for (const r of rows) {
-      const m = durationMode ? this.durationDaysOf(r) : this.metricOf(r, axisY);
+      const m = measure(r);
       /* 旧图表（圆环 / 条形 / 雷达）一直用「数值」口径，与纵轴选择无关 —— 保持原样 */
       const v = durationMode ? m : this.metricOf(r, 'value');
       total += m;
@@ -1200,7 +1347,8 @@ export class RegService {
       values.push(v);
       const tk = (r as any).tracker || {};
       unitKeys.add(`${tk.unit || ''}|${tk.portion || ''}`);
-      if (durationMode) durUnits.add(this.durationUnitOf(r) === 'hour' ? '小时' : '天');
+      /* v1.4.1.12：手动选了单位就是它；没选时按每条记录自己的时长单位归集，混用则不挂单位 */
+      if (durationMode) durUnits.add(durUnitOverride ? this.durationUnitLabel(durUnitOverride) : this.durationUnitLabel(this.durationUnitOf(r)));
     }
     const series = Array.from(buckets.values()).sort((a, b) => a.key.localeCompare(b.key));
     for (let i = 1; i < series.length; i += 1) {
@@ -1210,9 +1358,9 @@ export class RegService {
       (series[i] as any).pct = prev ? ((cur - prev) / Math.abs(prev)) * 100 : null;
     }
 
-    const derive = this.buildDerive(rows, series, from, to, axisY);
+    const derive = this.buildDerive(rows, series, from, to, measure);
     const compare = String(q.compare || '') === 'year'
-      ? await this.buildYoy(defaultWhere, axisX, from, to, bucket, total, axisY)
+      ? await this.buildYoy(defaultWhere, axisX, from, to, bucket, total, measure)
       : null;
 
     const legends = this.normalizeLegends(q.legends);
@@ -1227,10 +1375,10 @@ export class RegService {
     }
     /* v1.3.5.10：图表用「只按总范围配置」的数据，自定义图例项不再被默认项附属条件过滤；
        没有传图例时退回按默认项范围出图（兼容旧调用） */
-    const chart = this.buildChart(legends.length ? chartRows : rows, { axisX, axisY, bucket, from, to, legends, durationMode });
+    const chart = this.buildChart(legends.length ? chartRows : rows, { axisX, axisY, bucket, from, to, legends, durationMode, measure });
     /* 只有「默认项」时是全部条目一起统计，单位不一致就不显示单位（否则会误导） */
     if (durationMode) {
-      chart.unit = '天';
+      chart.unit = durUnits.size === 1 ? Array.from(durUnits)[0] : '';
       chart.portion = '';
     } else if (!legends.some((l) => !l.isDefault) && unitKeys.size > 1) {
       chart.unit = '';
@@ -1258,8 +1406,16 @@ export class RegService {
       byWeekday,
       histogram: this.buildHistogram(values),
       /* 概览卡片的单位按「总范围」算：单位混用时不挂单位，免得把 分 和 元 加在一起还标个元 */
-      unit: durationMode ? (durUnits.size === 1 ? Array.from(durUnits)[0] : (durUnits.size ? '' : '天')) : (unitKeys.size > 1 ? '' : (firstTracker ? String(firstTracker.unit || '') : '')),
+      unit: durationMode
+        ? (durUnits.size === 1 ? Array.from(durUnits)[0] : '')
+        : (unitKeys.size > 1 ? '' : (firstTracker ? String(firstTracker.unit || '') : '')),
       portion: durationMode ? '' : (unitKeys.size > 1 ? '' : (firstTracker ? String(firstTracker.portion || '') : '')),
+      /* v1.4.1.12：时长模式回带选定的单位（前端卡片 / 图表标题直接读它） */
+      durationMode,
+      durationUnit: durationMode ? (durUnitOverride || '') : '',
+      durationUnitLabel: durationMode
+        ? (durUnitOverride ? this.durationUnitLabel(durUnitOverride) : (durUnits.size === 1 ? Array.from(durUnits)[0] : ''))
+        : '',
       currency: (rows[0] as any)?.currency || '',
       bucket,
       axisX,
@@ -1310,11 +1466,14 @@ export class RegService {
     opt: {
       axisX: string; axisY: string; bucket: string; from: Date | null; to: Date | null;
       legends: RegLegendInput[];
-      /** v1.4.1.1：时长模式 —— 每个点的值 = 截止 - 起始（天） */
+      /** v1.4.1.1：时长模式 —— 每个点的值按「截止 - 起始」换算 */
       durationMode?: boolean;
+      /** v1.4.1.12：统一的取数口径（时长 / 份量 / 数值都走它） */
+      measure?: (r: any) => number;
     },
   ) {
-    const { axisX, axisY, bucket, from, to, legends, durationMode } = opt;
+    const { axisX, axisY, bucket, from, to, legends, measure } = opt;
+    const valueOf = measure || ((r: any) => this.metricOf(r, axisY));
     const groups = legends.length ? legends : [null as unknown as RegLegendInput];
 
     const keyOf = (r: any) => {
@@ -1348,7 +1507,7 @@ export class RegService {
       for (const r of hit) {
         const k = keyOf(r);
         if (!k) continue;
-        const m = durationMode ? this.durationDaysOf(r) : this.metricOf(r, axisY);
+        const m = valueOf(r);
         map.set(k, (map.get(k) || 0) + m);
         sum += m;
       }
@@ -1487,14 +1646,20 @@ export class RegService {
   }
 
   /** P2：派生指标 —— 单价 / 结存累计 / 相邻间隔 / 消耗速度 */
-  private buildDerive(rows: any[], series: any[], from: Date | null, to: Date | null, axisY = 'value') {
+  private buildDerive(
+    rows: any[],
+    series: any[],
+    from: Date | null,
+    to: Date | null,
+    measure: (r: any) => number,
+  ) {
     let sumValue = 0;
     let sumQty = 0;
     let sumMetric = 0;
     for (const r of rows) {
       sumValue += num(r.amount) * (r.quantity === 0 ? 1 : num(r.quantity, 1));
       sumQty += num(r.quantity, 1);
-      sumMetric += this.metricOf(r, axisY);
+      sumMetric += measure(r);
     }
     const unitPrice = sumQty > 0 ? sumValue / sumQty : null;
 
@@ -1535,7 +1700,7 @@ export class RegService {
     to: Date | null,
     bucket: string,
     currentTotal: number,
-    axisY: string,
+    measure: (r: any) => number,
   ) {
     const now = new Date();
     const prevFrom = from
@@ -1554,7 +1719,7 @@ export class RegService {
     for (const r of rows) {
       const d = this.axisDate(r, axisX);
       if (!d) continue;
-      const v = this.metricOf(r, axisY);
+      const v = measure(r);
       total += v;
       const k = bucketKey(d, bucket);
       const b = buckets.get(k) || { key: k, sum: 0, count: 0 };
