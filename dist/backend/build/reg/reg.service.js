@@ -426,8 +426,7 @@ let RegService = class RegService {
         const ids = parseArr(r.attachments);
         const map = views || null;
         const subGroups = parseSubGroups(r.subGroups);
-        const trackerConds = tracker && Array.isArray(tracker.conditions) ? tracker.conditions : [];
-        const conditions = trackerConds.length ? trackerConds : parseConditions(r.conditions);
+        const conditions = tracker && Array.isArray(tracker.conditions) ? tracker.conditions : [];
         const durationDays = this.durationDaysOf(r);
         const total = String(tracker?.valueType || '') === 'duration'
             ? durationDays

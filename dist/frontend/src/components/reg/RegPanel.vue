@@ -73,10 +73,10 @@
                         <span v-if="item.placeName" class="reg-item-place">
                             <font-awesome-icon icon="location-dot" />{{ item.placeName }}
                         </span>
-                        <!-- v1.4.1.4：登记标记（与发布瞬间同一套 markers 表） -->
-                        <span v-if="item.markerName" class="reg-item-mark">
-                            <font-awesome-icon icon="highlighter" />{{ item.markerName }}
-                        </span>
+                        <!--
+                            v1.4.1.11（需求）：标记从首行移到「条目」的下一行（见下方 markline），
+                            此处只保留时间 / 位置 / 数值 / 条件结果。
+                        -->
                         <!--
                             v1.4.1.4（需求）：数值改成可点击 —— 点开看「默认数值 + 全部子清单组 + 合计」。
                         -->
@@ -117,6 +117,13 @@
                         <span v-else class="reg-item-marker">@{{ item.trackerName }}</span>
                         <span v-if="!trashMode && item.prev" class="reg-item-prev">
                             ({{ $t('reg.lastTime', { amount: fmtPrev(item), days: prevDays(item) }) }})
+                        </span>
+                    </div>
+
+                    <!-- v1.4.1.11（需求）：标记独立成行，紧跟在条目名的下一行 -->
+                    <div v-if="item.markerName" class="reg-item-markline">
+                        <span class="reg-item-mark">
+                            <font-awesome-icon icon="highlighter" />{{ item.markerName }}
                         </span>
                     </div>
 
@@ -172,49 +179,57 @@
                         </button>
                     </div>
 
-                    <!-- 标签行：复用瞬间的胶囊样式，点标签直接筛选；末尾「更多」菜单 -->
+                    <!--
+                        标签行：复用瞬间的胶囊样式，点标签直接筛选；末尾「更多」菜单。
+                        v1.4.1.11（需求）：发生对象 / 关联对象从这一行挪到它的上一行，
+                        标签单独占一行，扫标签时不跟人名混在一起。
+                    -->
                     <div class="reg-item-meta">
-                        <span v-if="item.subjectName">{{ $t('reg.fieldSubject') }}：{{ item.subjectName }}</span>
-                        <span v-if="item.relatedName">{{ $t('reg.fieldRelated') }}：{{ item.relatedName }}</span>
-                        <span v-if="item.tags && item.tags.length" class="reg-item-tags">
-                            <button
-                                v-for="t in item.tags"
-                                :key="t"
-                                type="button"
-                                class="reg-tag"
-                                @click.stop="filterByTag(t)"
-                            >#{{ t }}</button>
-                        </span>
-                        <el-dropdown
-                            trigger="click"
-                            placement="top-end"
-                            class="reg-more"
-                            @command="(cmd) => onCommand(cmd, item)"
-                        >
-                            <button type="button" class="reg-act reg-more-btn" :title="$t('notes.more')" @click.stop>
-                                <font-awesome-icon icon="ellipsis-h" />
-                            </button>
-                            <template #dropdown>
-                                <el-dropdown-menu>
-                                    <template v-if="trashMode">
-                                        <el-dropdown-item command="restore">
-                                            <font-awesome-icon icon="undo" class="reg-menu-icon" />{{ $t('notes.restore') }}
-                                        </el-dropdown-item>
-                                        <el-dropdown-item command="purge" divided>
-                                            <font-awesome-icon icon="trash" class="reg-menu-icon is-danger" />{{ $t('notes.purge') }}
-                                        </el-dropdown-item>
-                                    </template>
-                                    <template v-else>
-                                        <el-dropdown-item command="edit">
-                                            <font-awesome-icon icon="pen-to-square" class="reg-menu-icon" />{{ $t('notes.edit') }}
-                                        </el-dropdown-item>
-                                        <el-dropdown-item command="delete" divided>
-                                            <font-awesome-icon icon="trash" class="reg-menu-icon is-danger" />{{ $t('notes.delete') }}
-                                        </el-dropdown-item>
-                                    </template>
-                                </el-dropdown-menu>
-                            </template>
-                        </el-dropdown>
+                        <div v-if="item.subjectName || item.relatedName" class="reg-item-people">
+                            <span v-if="item.subjectName">{{ $t('reg.fieldSubject') }}：{{ item.subjectName }}</span>
+                            <span v-if="item.relatedName">{{ $t('reg.fieldRelated') }}：{{ item.relatedName }}</span>
+                        </div>
+                        <div class="reg-item-tagline">
+                            <span v-if="item.tags && item.tags.length" class="reg-item-tags">
+                                <button
+                                    v-for="t in item.tags"
+                                    :key="t"
+                                    type="button"
+                                    class="reg-tag"
+                                    @click.stop="filterByTag(t)"
+                                >#{{ t }}</button>
+                            </span>
+                            <el-dropdown
+                                trigger="click"
+                                placement="top-end"
+                                class="reg-more"
+                                @command="(cmd) => onCommand(cmd, item)"
+                            >
+                                <button type="button" class="reg-act reg-more-btn" :title="$t('notes.more')" @click.stop>
+                                    <font-awesome-icon icon="ellipsis-h" />
+                                </button>
+                                <template #dropdown>
+                                    <el-dropdown-menu>
+                                        <template v-if="trashMode">
+                                            <el-dropdown-item command="restore">
+                                                <font-awesome-icon icon="undo" class="reg-menu-icon" />{{ $t('notes.restore') }}
+                                            </el-dropdown-item>
+                                            <el-dropdown-item command="purge" divided>
+                                                <font-awesome-icon icon="trash" class="reg-menu-icon is-danger" />{{ $t('notes.purge') }}
+                                            </el-dropdown-item>
+                                        </template>
+                                        <template v-else>
+                                            <el-dropdown-item command="edit">
+                                                <font-awesome-icon icon="pen-to-square" class="reg-menu-icon" />{{ $t('notes.edit') }}
+                                            </el-dropdown-item>
+                                            <el-dropdown-item command="delete" divided>
+                                                <font-awesome-icon icon="trash" class="reg-menu-icon is-danger" />{{ $t('notes.delete') }}
+                                            </el-dropdown-item>
+                                        </template>
+                                    </el-dropdown-menu>
+                                </template>
+                            </el-dropdown>
+                        </div>
                     </div>
                 </div>
             </article>
@@ -1182,6 +1197,16 @@ export default {
     font-size: 11px;
 }
 
+/* v1.4.1.11（需求）：标记独立成行，跟在「条目」那一行的下面 */
+.reg-item-markline {
+    margin-top: 4px;
+}
+
+.reg-item-markline .reg-item-mark {
+    /* 标记胶囊本身不带外边距，靠这一层与上下文拉开 */
+    vertical-align: middle;
+}
+
 /* 条目行（时间行的下一行） */
 .reg-item-sub {
     display: flex;
@@ -1360,14 +1385,32 @@ a.reg-item-marker:hover {
     font-weight: 600;
 }
 
+/*
+ * v1.4.1.11（需求）：发生对象 / 关联对象移到标签的上一行 ——
+ * 这里改成上下两行（人名行 + 标签行），标签行末尾仍贴「更多」按钮。
+ */
 .reg-item-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-top: 6px;
+    font-size: 11.5px;
+    color: var(--el-text-color-secondary);
+}
+
+.reg-item-people {
     display: flex;
     align-items: center;
     gap: 10px;
     flex-wrap: wrap;
-    margin-top: 6px;
-    font-size: 11.5px;
-    color: var(--el-text-color-secondary);
+}
+
+.reg-item-tagline {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    min-height: 28px;
 }
 
 .reg-item-tags {
@@ -1460,6 +1503,17 @@ a.reg-item-marker:hover {
     .reg-item-file {
         width: 48px;
         height: 48px;
+    }
+
+    /*
+     * v1.4.1.11（需求）：移动端「位置」换到时间的下一行。
+     * 位置名一般较长，和数值 / 结果挤在首行会把这一行撑乱；
+     * order: 9 让它排到最后、flex-basis: 100% 强制独占一行，
+     * 第一行仍保持「时间 …… 数值 结果」。
+     */
+    .reg-item-place {
+        order: 9;
+        flex-basis: 100%;
     }
 }
 </style>

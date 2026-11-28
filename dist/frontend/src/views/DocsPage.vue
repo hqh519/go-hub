@@ -1118,6 +1118,22 @@ const ZH = {
       ]
     },
     {
+      id: 'whatsnew-14111',
+      title: '九十一、v1.4.1.11 更新要点',
+      intro: '这一版把登记的条件判断彻底收回到条目上：登记表里遗留的旧快照全部清空，判定只认条目上的规则，升级时自动归并与清理，不需要手动处理。登记卡片的信息重新排了行 —— 标记跟到条目下一行，发生对象 / 关联对象移到标签上一行，手机上位置换到时间下一行。登记表单则去掉两处多余的占位与空提示，份量栏收窄，条件判断默认用「大于等于」。',
+      items: [
+        { t: '条件判断彻底只由条目决定', d: '上一版已经把条件改为记在条目上，但登记表里还留着历史副本、读取时也会在条目没有规则的情况下回落到副本。这一版把副本全部清空，读取端只认条目上的规则：同一条目下的所有登记（包括很老的记录）口径完全一致，不会再出现「某条老记录按旧规则算」。' },
+        { t: '升级自动整理，无需手动操作', d: '容器每次启动、同步表结构之前会先做一次归并与清理：如果某个条目自己没有规则、而老记录里还留着，会先把最近的一份补到条目上，再把登记表里的副本清空；已经整理过的库再跑不会改动任何数据。' },
+        { t: '标记移到条目名的下一行', d: '「我的发布 → 登记」的卡片里，标记从首行挪到「@条目」的下一行，和条目归属放在一起；首行只留时间、位置、数值与结果，扫一眼更清楚。' },
+        { t: '发生对象 / 关联对象移到标签上一行', d: '这两个人名从标签行里拆出来，单独占一行放在标签上方；标签仍是一行，末尾的「更多」按钮位置不变。' },
+        { t: '手机上位置换到时间下一行', d: '手机屏幕窄，位置名一长就把首行挤乱。现在位置独占第二行，第一行是「时间 …… 数值 结果」；桌面端仍在同一行。' },
+        { t: '子清单「数值」不再显示占位提示', d: '这一格和上面的「登记数值」含义相同，占位文字反复出现反而吵，现在空着就是空着。' },
+        { t: '子清单「份量」一栏收窄', d: '份量通常只填 1 或 0.5，桌面与手机都收窄了一档，省出的宽度给「名称」，长名字更好写。' },
+        { t: '条件判断默认用大于等于', d: '新增一条判断时默认就是「>=」，下拉里它也排到第一位（>=、>、等于、<=、<、不等于）。判断规则本身没有变化，仍是「从第一条开始、先命中的为准」。' },
+        { t: '去掉两句空提示', d: '子清单组和条件判断在还没有内容时，不再显示「还没有…点右上角添加」的说明文字，直接留空；右上角的「添加子项」「添加判断」按钮照常可用。' }
+      ]
+    },
+    {
       id: 'whatsnew-14110',
       title: '九十、v1.4.1.10 更新要点',
       intro: '这一版把登记的条件判断从「每条登记各存一份」改为统一记在条目上，升级时自动归并旧数据、判定结果不变；手机上登记卡片的附件超过屏宽可以横向滑动，不再只显示前几个；代码块关掉换行后左右滑动时，左侧行号会跟着一起滑。另外把 Esc 的处理统一到一套「放行白名单」上：页面需要自己用 Esc 的地方可以声明接管，弹窗打开时仍然优先关闭弹窗。',
@@ -2848,6 +2864,22 @@ const EN = {
         { t: 'Zero line and mobile tooltip', d: 'The value-0 grid line becomes a dashed line with theme-aware colour (light grey in dark mode so it does not disappear). Tapping outside the chart on a phone hides the tooltip.' },
         { t: 'No more manual cache clearing', d: 'The entry HTML is served with no-store while hashed assets stay immutable; a small version watcher compares the entry script and reloads once when a new build is detected. Upgrades are picked up on the next visit.' },
         { t: 'Upgrade compatibility', d: 'The register table gains a deleted_at column (NULL for all existing rows, meaning not deleted). The unit table was confirmed unused before being dropped. Nothing else changes, so existing data upgrades in place.' }
+      ]
+    },
+    {
+      id: 'en-whatsnew-14111',
+      title: '91. What is new in v1.4.1.11',
+      intro: 'This release finishes moving register conditions onto the entry: the leftover per-record copies are cleared, verdicts read only the entry rules, and the merge plus cleanup runs automatically on upgrade. Register cards get a new line order — the marker moves under the entry name, subject and related people move above the tags — and on phones the location moves below the time. The register form loses two redundant hints, narrows the portion column, and defaults new conditions to greater-or-equal.',
+      items: [
+        { t: 'Conditions come from the entry only', d: 'The previous release started storing conditions on the entry, but records kept historical copies and the reader could fall back to them. Those copies are now cleared and the reader only uses the entry, so every record of an entry, including very old ones, is judged by exactly the same rules.' },
+        { t: 'Upgrade cleans up automatically', d: 'Before syncing the schema, the container merges any remaining copies into entries that have no rules of their own, then clears the record column. Running it again on an already cleaned database changes nothing.' },
+        { t: 'Marker moves under the entry name', d: 'On register cards in My posts, the marker now sits on the line below the entry name instead of in the header, leaving the first line to time, location, value and verdict.' },
+        { t: 'Subject and related people move above the tags', d: 'The two names get their own line above the tag row; tags stay on one line and the More button keeps its place at the end.' },
+        { t: 'Location moves below the time on phones', d: 'Long place names used to crowd the header on narrow screens. The location now takes its own second line, while the first line keeps time on the left and value plus verdict on the right. Desktop is unchanged.' },
+        { t: 'No placeholder in the sub-item value field', d: 'The field means the same as Register value above it, so repeating the hint only added noise. It is now simply empty.' },
+        { t: 'Narrower portion column', d: 'Portion is usually 1 or 0.5, so the column is narrower on both desktop and phones, giving the extra width to the name column.' },
+        { t: 'New conditions default to greater-or-equal', d: 'A new condition starts as >= and the operator list now puts it first. The matching rule itself is unchanged: rows are checked from the top and the first match wins.' },
+        { t: 'Two empty-state hints removed', d: 'The sub-items and conditions blocks no longer show the "nothing here yet, use the button at the top right" text when empty. The add buttons work as before.' }
       ]
     },
     {

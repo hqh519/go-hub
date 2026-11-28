@@ -474,6 +474,43 @@ async function main() {
       }
     }
 
+    // ------------------------------------------------------------
+    // 规则 4（v1.4.1.11）：清空 reg_entries.conditions 的历史快照
+    //   条件判断自 v1.4.1.10 起只存 reg_trackers；v1.4.1.11 起读取端也不再回落本列。
+    //   升级时先把「条目没规则、登记却有快照」的历史数据归并回条目（避免丢判定），
+    //   再把本列全部清空 —— 判定结果从此只由条目上的规则决定。
+    //   幂等：没有非空快照时一句数据都不改。
+    // ------------------------------------------------------------
+    if ((await tableExists('reg_entries')) && (await columnExists('reg_entries', 'conditions'))) {
+      const left = await q(
+        `SELECT count(*)::int AS c FROM reg_entries WHERE conditions IS NOT NULL AND conditions <> '[]'`,
+      );
+      const n = left[0].c;
+      if (n === 0) {
+        log('reg_entries.conditions：无历史快照');
+      } else if (CHECK_ONLY) {
+        log(`reg_entries.conditions：有 ${n} 条历史快照待清理（--check 模式，不改数据）`);
+      } else {
+        // ① 归并：条目本身没有规则时才写回（每个条目取最近更新的一条快照）
+        const merged = await prisma.$executeRawUnsafe(
+          `UPDATE reg_trackers t SET conditions = e.conditions
+             FROM (
+               SELECT DISTINCT ON ("trackerId") "trackerId", conditions
+                 FROM reg_entries
+                WHERE conditions IS NOT NULL AND conditions <> '[]'
+                ORDER BY "trackerId", "updatedAt" DESC
+             ) e
+            WHERE t.id = e."trackerId"
+              AND (t.conditions IS NULL OR t.conditions = '[]' OR t.conditions = '')`,
+        );
+        // ② 清空登记表上的快照
+        const cleared = await prisma.$executeRawUnsafe(
+          `UPDATE reg_entries SET conditions = '[]' WHERE conditions IS NOT NULL AND conditions <> '[]'`,
+        );
+        log(`reg_entries.conditions：归并 ${merged} 个条目、清空 ${cleared} 条快照`);
+      }
+    }
+
     log(CHECK_ONLY ? '检查完成（未修改任何数据）' : '兼容处理完成');
   } catch (e) {
     log(`兼容处理异常（已忽略，继续执行 db push）：${e && e.message ? String(e.message).split('\n')[0] : e}`);

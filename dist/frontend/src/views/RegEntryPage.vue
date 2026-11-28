@@ -201,8 +201,8 @@
                     </div>
                     <p class="reg-sub-hint">{{ $t('reg.subGroupHint') }}</p>
 
-                    <div v-if="!form.subGroups.length" class="reg-sub-empty">{{ $t('reg.subGroupEmpty') }}</div>
-                    <div v-else class="reg-sub-table">
+                    <!-- v1.4.1.11（需求）：不再显示「还没有子清单组」的空态提示，没有就直接空着 -->
+                    <div v-if="form.subGroups.length" class="reg-sub-table">
                         <div class="reg-sub-row reg-sub-row--head">
                             <span>{{ $t('reg.subGroupName') }}</span>
                             <span>{{ $t('reg.fieldNature') }}</span>
@@ -225,7 +225,6 @@
                                 v-model="g.amount"
                                 size="small"
                                 inputmode="decimal"
-                                :placeholder="$t('reg.fieldAmountPh')"
                                 @input="(v) => onSubAmountInput(gi, v)"
                                 @keydown.enter.prevent
                             />
@@ -273,8 +272,8 @@
                     </div>
                     <p class="reg-sub-hint">{{ condLocked ? $t('reg.condLocked') : $t('reg.condHint') }}</p>
 
-                    <div v-if="!form.conditions.length" class="reg-sub-empty">{{ $t('reg.condEmpty') }}</div>
-                    <div v-else class="reg-sub-table reg-cond-table" :class="{ 'is-locked': condLocked }">
+                    <!-- v1.4.1.11（需求）：不再显示「还没有判断条件」的空态提示，没有就直接空着 -->
+                    <div v-if="form.conditions.length" class="reg-sub-table reg-cond-table" :class="{ 'is-locked': condLocked }">
                         <div class="reg-sub-row reg-sub-row--head">
                             <span>{{ $t('reg.condOp') }}</span>
                             <span>{{ $t('reg.condValue') }}</span>
@@ -569,7 +568,8 @@ const NATURES = [
 ];
 
 /** v1.4.1.3：条件判断支持的六种比较（与后端 REG_CONDITION_OPS 一一对应） */
-const CONDITION_OPS = ['>', '>=', '=', '<=', '<', '!='];
+/** v1.4.1.11（需求）：`>=` 排到 `>` 前面，作为下拉的第一项（新加条件也默认用它） */
+const CONDITION_OPS = ['>=', '>', '=', '<=', '<', '!='];
 
 /** 数值字符串 → 数字（去逗号 / 空格；非法给 0） */
 const numOf = (v) => {
@@ -859,8 +859,9 @@ export default {
             /*
              * v1.4.1.9（需求）：条件判断组可添加无限数量 ——
              * 原来的 20 条上限（前端拦截 + 后端截断）一并去掉。
+             * v1.4.1.11（需求）：默认条件改为 `>=`（比 `>` 更常用，避免漏掉「刚好等于」）。
              */
-            this.form.conditions.push({ op: '>', value: '', result: '' });
+            this.form.conditions.push({ op: '>=', value: '', result: '' });
         },
         removeCondition(i) {
             this.form.conditions.splice(i, 1);
@@ -911,8 +912,13 @@ export default {
                         amount: g.amount || g.amount === 0 ? String(g.amount) : '',
                         quantity: g.quantity === 0 || g.quantity ? String(g.quantity) : '1',
                     })),
-                    conditions: (Array.isArray(e.conditions) ? e.conditions : []).map((c) => ({
-                        op: CONDITION_OPS.includes(String(c.op)) ? String(c.op) : '>',
+                    /*
+                     * v1.4.1.11（需求）：条件判断只认条目表（reg_trackers.conditions）。
+                     * 登记表上的旧快照已清空、后端也不再回落，这里直接从条目取，
+                     * 不再「先读快照再等条目覆盖」。
+                     */
+                    conditions: (tracker && Array.isArray(tracker.conditions) ? tracker.conditions : []).map((c) => ({
+                        op: CONDITION_OPS.includes(String(c.op)) ? String(c.op) : '>=',
                         value: c.value === 0 || c.value ? String(c.value) : '',
                         result: String(c.result || ''),
                     })),
@@ -938,20 +944,11 @@ export default {
                     this.form.unit = (du === '时' || du === '小时' || du === 'h' || du === 'hour' || du === 'hours') ? '时' : '天';
                 }
                 /*
-                 * v1.4.1.4：条目已定义条件判断 → 条件区块锁定。
-                 * 编辑一条老记录时，记录自己带的 conditions 可能来自「条目级」定义，
-                 * 这里以条目表为准（entry.tracker 里带了 conditions）。
                  * v1.4.1.9（需求）：只要这条登记挂在**已存在的条目**上（= 不是第一次创建条目），
-                 * 条件区块就一律锁定；条目还没定过条件时保留记录里的快照，只读展示。
+                 * 条件区块就一律锁定。
+                 * v1.4.1.11：条件值只来自条目表（上面已按 tracker.conditions 回填）。
                  */
                 this.condLocked = !!this.form.trackerId;
-                if (tracker && Array.isArray(tracker.conditions) && tracker.conditions.length) {
-                    this.form.conditions = tracker.conditions.map((c) => ({
-                        op: CONDITION_OPS.includes(String(c.op)) ? String(c.op) : '>',
-                        value: c.value === 0 || c.value ? String(c.value) : '',
-                        result: String(c.result || ''),
-                    }));
-                }
                 /* v1.3.5.9：列表接口已经把附件解析成视图（含缩略图），直接放进缓存 */
                 for (const a of Array.isArray(e.attachmentViews) ? e.attachmentViews : []) {
                     if (a && a.fileId) this.attachMap[a.fileId] = a;
@@ -1130,7 +1127,7 @@ export default {
              */
             const conds = Array.isArray(t.conditions) ? t.conditions : [];
             this.form.conditions = conds.map((c) => ({
-                op: CONDITION_OPS.includes(String(c.op)) ? String(c.op) : '>',
+                op: CONDITION_OPS.includes(String(c.op)) ? String(c.op) : '>=',
                 value: c.value === 0 || c.value ? String(c.value) : '',
                 result: String(c.result || ''),
             }));
@@ -1535,7 +1532,7 @@ export default {
                     })),
                     conditions: (this.form.conditions || [])
                         .map((c) => ({
-                            op: CONDITION_OPS.includes(String(c.op)) ? String(c.op) : '>',
+                            op: CONDITION_OPS.includes(String(c.op)) ? String(c.op) : '>=',
                             value: numOf(c.value),
                             result: trimText(c.result),
                         }))
@@ -1987,7 +1984,11 @@ export default {
 }
 .reg-sub-row {
     display: grid;
-    grid-template-columns: minmax(0, 2fr) minmax(0, 1.2fr) minmax(0, 1.2fr) minmax(0, 1fr) 30px;
+    /*
+     * v1.4.1.11（需求）：份量列缩短一点（1fr → 0.75fr）—— 这一列一般只填 1 / 0.5 这类数字，
+     * 原来和「数值」几乎同宽太浪费；省下的宽度留给「名称」。
+     */
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1.2fr) minmax(0, 1.2fr) minmax(0, 0.75fr) 30px;
     align-items: center;
     gap: 8px;
     padding: 5px 0;
@@ -2060,9 +2061,10 @@ export default {
      * v1.4.1.8（需求）：移动端「份量」栏调窄一点 —— 它一般只填一个数（1 / 0.5），
      * 原来和「数值」同宽太浪费；省出来的宽度给「名称」（最容易写长的一栏）。
      * 总 fr 数保持不变（4.4），所以四栏仍是同一套比例，不会互相挤动。
+     * v1.4.1.11（需求）：再收窄一档（0.65 → 0.55），口径与桌面端同步。
      */
     .reg-sub-row {
-        grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 0.65fr) 26px;
+        grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 0.55fr) 26px;
         gap: 5px;
     }
     .reg-cond-table .reg-sub-row {

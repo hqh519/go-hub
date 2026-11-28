@@ -646,12 +646,12 @@ export class RegService {
     /* v1.4.1.3：子清单组 / 条件判断 —— 解析成数组给前端直接用 */
     const subGroups = parseSubGroups(r.subGroups);
     /*
-     * v1.4.1.10（需求）：条件判断是「条目级规则」，只存在 reg_trackers 上。
-     * 读取以条目为准；历史数据里 entry 上还留着早年每条一份的快照，
-     * 条目为空时回落一次，保证升级后老记录的判定结果不丢（迁移脚本会完成归并）。
+     * v1.4.1.11（需求）：条件判断彻底只认条目（reg_trackers.conditions）。
+     * v1.4.1.10 还保留了一次「条目为空时回落 reg_entries.conditions」的兼容分支，
+     * 现在历史快照已在库里清空，这条回落也一并去掉 —— 登记表那一列不再参与任何计算，
+     * 即便将来被外部写入脏数据，也不会影响判定结果。
      */
-    const trackerConds = tracker && Array.isArray((tracker as any).conditions) ? (tracker as any).conditions : [];
-    const conditions = trackerConds.length ? trackerConds : parseConditions(r.conditions);
+    const conditions = tracker && Array.isArray((tracker as any).conditions) ? (tracker as any).conditions : [];
     const durationDays = this.durationDaysOf(r);
     /* 总数值：时长按「截止 - 起始」的天数打底，其余按 数值×份量 —— 两种情况都再加子清单组 */
     const total = String(tracker?.valueType || '') === 'duration'
