@@ -433,6 +433,8 @@
                             @purge="confirmPurge"
                             @tag-click="onTagClick"
                             @edit-time="openTimeEditor"
+                            :can-change-instance="!isSquare"
+                            @change-instance="openChangeInstance"
                         />
                     </div>
 
@@ -525,7 +527,8 @@
                 日期面板是 teleport 到 body 的 popper，默认贴着输入框往下弹，
                 手机上经常被屏幕底部裁掉 —— 用 popper-class 在窄屏下改成屏幕居中的浮层。
             -->
-            <el-date-picker
+            <!-- v1.4.2：换成增强版时间选择器（面板底部可「此刻 + N 单位」快速算时间） -->
+            <QuickDateTimePicker
                 v-model="timeEditorValue"
                 type="datetime"
                 :placeholder="$t('notes.publishedAtPlaceholder')"
@@ -643,6 +646,15 @@
                 </button>
             </div>
         </el-dialog>
+
+        <!-- v1.4.2（需求）：瞬间「更改实例」的接收实例面板（与记事 / 登记 / 分类同一组件） -->
+        <ChangeInstanceDialog
+            v-model="changeInstanceVisible"
+            :instance-id="instanceId"
+            :title="$t('article.changeInstanceTitle')"
+            :tip="$t('article.changeInstanceTip', { name: changeInstanceName || '—' })"
+            @pick="doChangeInstance"
+        />
     </div>
 </template>
 
@@ -664,6 +676,8 @@ import NoteTagPanel from '@/components/notes/NoteTagPanel.vue';
 import ArticleListPanel from '@/components/article/ArticleListPanel.vue';
 import MemoBrowsePanel from '@/components/article/MemoBrowsePanel.vue';
 import NoteSettingsDialog from '@/components/notes/NoteSettingsDialog.vue';
+// v1.4.2（需求）：瞬间「更改实例」的接收实例面板
+import ChangeInstanceDialog from '@/components/ChangeInstanceDialog.vue';
 import { extOf, formatSize } from '@/utils/notes';
 // v1.4.0：文章 / 待办的创建与错误提取（与 /article、/todo 同一套接口封装）
 import { createArticle as apiCreateArticle, articleError } from '@/utils/articleApi';
@@ -714,7 +728,8 @@ export default {
         MemoCreateTypeDialog,
         RegPanel,
         NoteTagPanel,
-        NoteSettingsDialog
+        NoteSettingsDialog,
+        ChangeInstanceDialog
     },
     data() {
         return {
@@ -757,6 +772,10 @@ export default {
             instanceId: '',
             instances: [],
             showInstanceDialog: false,
+            /** v1.4.2（需求）：瞬间「更改实例」—— 选中哪条、面板开着没 */
+            changeInstanceVisible: false,
+            changeInstanceId: '',
+            changeInstanceName: '',
             list: [],
             total: 0,
             page: 1,
@@ -1070,7 +1089,9 @@ export default {
          */
         this._layerUnbind = bindDialogLayers(this, {
             publishTypeVisible: 'notes-publish-type',
-            showInstanceDialog: 'notes-instance'
+            showInstanceDialog: 'notes-instance',
+            // v1.4.2（需求）：瞬间「更改实例」面板也纳入层叠，Esc 逐层关
+            changeInstanceVisible: 'notes-change-instance'
         });
         this.syncTopHeights();
         // 顶栏 / 工具栏高度会随内容变化（搜索行展开、类型标签换行），用 ResizeObserver 盯着最省心
@@ -1727,6 +1748,35 @@ export default {
                 const data = await res.json().catch(() => ({}));
                 if (!res.ok || data.success === false) throw new Error(data.message || this.$t('common.failed'));
                 this.$message.success(this.$t('notes.deletedOk'));
+                this.reload();
+            } catch (e) {
+                this.$message.error(e.message || this.$t('common.failed'));
+            }
+        },
+        /* ── v1.4.2（需求）：瞬间「更多菜单 → 更改实例」 ───────────────── */
+        openChangeInstance(note) {
+            if (!note || !note.id) return;
+            this.changeInstanceId = String(note.id);
+            this.changeInstanceName = String(note.body || note.title || '').slice(0, 24);
+            this.changeInstanceVisible = true;
+        },
+        async doChangeInstance(toInstanceId) {
+            const id = this.changeInstanceId;
+            const to = String(toInstanceId ?? '');
+            if (!id || to === this.instanceId) return;
+            try {
+                /*
+                 * 瞬间只搬自己（deep=false）：它没有子节点，
+                 * 但共用 memo 的同一个接口，显式关掉 deep 免得误传。
+                 */
+                const res = await fetchWithAuth(`/api/memo/${encodeURIComponent(id)}/change-instance`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ instanceId: this.instanceId, toInstanceId: to, deep: false })
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok || data.success === false) throw new Error(data.message || this.$t('common.failed'));
+                this.$message.success(this.$t('instancePicker.moved', { n: Number(data?.data?.notes) || 1 }));
                 this.reload();
             } catch (e) {
                 this.$message.error(e.message || this.$t('common.failed'));

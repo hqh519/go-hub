@@ -729,6 +729,32 @@ let MemoService = MemoService_1 = class MemoService {
         await this.retypeSubtree(viewer, instanceId, id, docType);
         return { ok: true, parentId: target, docType };
     }
+    async changeNoteInstance(viewer, instanceId, id, toInstanceIdRaw, deep = true) {
+        const from = String(instanceId || '');
+        const to = String(toInstanceIdRaw ?? '');
+        if (to === from)
+            return { error: '已经是当前实例' };
+        const row = await prisma_1.prisma.note.findFirst({
+            where: { id, author: viewer, instanceId: from },
+            select: { id: true, kind: true, isSystem: true, title: true },
+        });
+        if (!row)
+            return { error: '笔记不存在' };
+        if (row.isSystem)
+            return { error: '固定一级目录不能更改实例' };
+        const ids = deep && row.kind !== 'moment' ? await this.subtreeIds(viewer, from, id) : [String(row.id)];
+        const moved = await prisma_1.prisma.note.updateMany({
+            where: { id: { in: ids }, author: viewer, instanceId: from },
+            data: { instanceId: to },
+        });
+        if (row.kind !== 'moment') {
+            await prisma_1.prisma.note.update({ where: { id }, data: { parentId: '', sort: 0 } });
+            const docType = await this.docTypeForParent(viewer, to, '');
+            await this.retypeSubtree(viewer, to, id, docType);
+        }
+        app_log_1.appLog.info('memo', `笔记「${row.title || row.id}」更改实例：${from || '默认'} → ${to || '默认'}（共 ${moved.count} 篇）`);
+        return { ok: true, notes: moved.count, instanceId: to };
+    }
     async reorderNodes(viewer, instanceId, parentId, ids) {
         const list = Array.isArray(ids) ? ids.map((x) => String(x)) : [];
         if (!list.length)

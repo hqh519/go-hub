@@ -186,6 +186,30 @@ let ArticleService = class ArticleService {
         }
         return { ok: true };
     }
+    async changeFolderInstance(viewer, instanceId, id, toInstanceIdRaw) {
+        const from = String(instanceId || '');
+        const to = String(toInstanceIdRaw ?? '');
+        if (to === from)
+            return { error: '已经是当前实例' };
+        const row = await prisma_1.prisma.articleFolder.findFirst({
+            where: { id, author: viewer, instanceId: from },
+            select: { id: true, name: true, type: true, parentId: true },
+        });
+        if (!row)
+            return { error: '分类不存在' };
+        const type = (0, article_util_1.normalizeArticleType)(row.type);
+        const ids = await this.collectFolderIds(viewer, from, type, id);
+        const [folders, articles] = await prisma_1.prisma.$transaction([
+            prisma_1.prisma.articleFolder.updateMany({ where: { id: { in: ids }, author: viewer, instanceId: from }, data: { instanceId: to } }),
+            prisma_1.prisma.article.updateMany({
+                where: { author: viewer, instanceId: from, type, folderId: { in: ids } },
+                data: { instanceId: to },
+            }),
+        ]);
+        await prisma_1.prisma.articleFolder.update({ where: { id }, data: { parentId: '' } });
+        app_log_1.appLog.info('article', `分类「${row.name}」更改实例：${from || '默认'} → ${to || '默认'}（分类 ${folders.count} / 内容 ${articles.count}）`);
+        return { ok: true, folders: folders.count, articles: articles.count, instanceId: to };
+    }
     async collectFolderIds(viewer, instanceId, type, rootId) {
         const all = await prisma_1.prisma.articleFolder.findMany({ where: { author: viewer, instanceId, type }, select: { id: true, parentId: true } });
         const children = new Map();
@@ -241,7 +265,7 @@ let ArticleService = class ArticleService {
             : sortKey === 'title'
                 ? [{ title: 'asc' }]
                 : [{ updatedAt: 'desc' }];
-        const [total, rows] = await Promise.all([
+        const [total, rows, doneRows] = await Promise.all([
             prisma_1.prisma.article.count({ where: where }),
             prisma_1.prisma.article.findMany({
                 where: where,
@@ -250,7 +274,23 @@ let ArticleService = class ArticleService {
                 take: pageSize,
                 select: this.LIST_SELECT,
             }),
+            type === 'todo'
+                ? prisma_1.prisma.article.groupBy({
+                    by: ['done'],
+                    where: where,
+                    _count: { _all: true },
+                })
+                : Promise.resolve([]),
         ]);
+        let doneCount = 0;
+        let undoneCount = 0;
+        for (const g of doneRows) {
+            const n = Number(g?._count?._all || 0);
+            if (g.done)
+                doneCount += n;
+            else
+                undoneCount += n;
+        }
         const ids = rows.map((r) => String(r.id));
         const [tagLinks, folders, covers] = await Promise.all([
             ids.length
@@ -313,7 +353,7 @@ let ArticleService = class ArticleService {
                 publishedAt: timeOf(r.publishedAt),
             };
         });
-        return { type, list, total, page, pageSize, hasMore: page * pageSize < total };
+        return { type, list, total, doneCount, undoneCount, page, pageSize, hasMore: page * pageSize < total };
     }
     async getArticle(viewer, instanceId, id) {
         const row = await prisma_1.prisma.article.findFirst({

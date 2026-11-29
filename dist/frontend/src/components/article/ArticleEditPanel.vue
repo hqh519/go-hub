@@ -70,11 +70,13 @@
                     -->
                     <div v-if="type === 'todo'" class="aep-due" :class="{ 'is-urgent': dueLeft && dueLeft.urgent, 'is-overdue': dueLeft && dueLeft.overdue }">
                         <font-awesome-icon icon="calendar-day" class="aep-due-icon" />
-                        <el-date-picker
+                        <!-- v1.4.2：换成增强版时间选择器（面板底部可「此刻 + N 单位」快速算时间） -->
+                        <QuickDateTimePicker
                             v-model="dueAtModel"
                             class="aep-due-picker"
                             type="datetime"
                             size="small"
+                            format="YYYY-MM-DD HH:mm"
                             :placeholder="$t('article.dueAtPlaceholder')"
                             :teleported="true"
                         />
@@ -93,16 +95,12 @@
                         :placeholder="$t('article.titlePlaceholder')"
                         @input="onMetaInput"
                     />
-                    <button
-                        v-if="isMobile"
-                        type="button"
-                        class="aep-more-fields"
-                        @click="fieldsOpen = !fieldsOpen"
-                    >
-                        <font-awesome-icon :icon="fieldsOpen ? 'chevron-up' : 'chevron-down'" />
-                        {{ fieldsOpen ? $t('article.hideFields') : $t('article.moreFields') }}
-                    </button>
-                    <div v-if="fieldsOpen || !isMobile" class="aep-grid">
+                    <!--
+                        v1.4.2（需求）：移动端不再单独给一个「填写摘要 / 封面 / 分类 / 标签」的折叠按钮。
+                        「附属信息」这一栏本身就是折叠开关（点标题行收起 / 展开全部），
+                        再套一层折叠等于要点两次，而且桌面上本来就没有这一层 —— 现在两端一致。
+                    -->
+                    <div class="aep-grid">
                         <label class="aep-field aep-field-wide">
                             <span class="aep-label">{{ $t('article.excerpt') }}</span>
                             <textarea
@@ -126,7 +124,7 @@
                             ></textarea>
                         </label>
                     </div>
-                    <div v-if="fieldsOpen || !isMobile" class="aep-grid aep-grid-3">
+                    <div class="aep-grid aep-grid-3">
                         <!-- v1.4.1.15（需求）：待办移除封面图片功能 -->
                         <div v-if="type !== 'todo'" class="aep-field">
                             <span class="aep-label">{{ $t('article.cover') }}</span>
@@ -202,6 +200,7 @@
                         ref="editor"
                         :note="editorNote"
                         :instance-id="instanceId"
+                        :doc-kind="type === 'todo' ? 'todo' : 'article'"
                         :toolbar-config="toolbarConfig"
                         :editor-config="editorConfig"
                         :hide-head="type !== 'todo'"
@@ -229,10 +228,10 @@
                     ></span>
                     <div class="aep-tabs-head">
                         <span>{{ $t('article.tabs') }}</span>
-                        <!-- 移动端把「+」放到列表末尾（需求），桌面端仍留在标题右侧 -->
-                        <button v-if="!isMobile" type="button" class="aep-tabs-add" :title="$t('article.addTab')" @click="addTab">
-                            <font-awesome-icon icon="plus" />
-                        </button>
+                        <!--
+                            v1.4.2（需求）：「添加页签」统一放到页签列表末尾（原来桌面端在标题右侧）。
+                            两端同一个位置，习惯不用切换；标题行因此只剩「页签」两个字。
+                        -->
                     </div>
                     <div class="aep-tabs-list">
                         <div
@@ -243,8 +242,8 @@
                             @click="onTabClick(i)"
                             @touchstart.passive="onTabPressStart(i, $event)"
                             @touchmove.passive="onTabPressMove($event)"
-                            @touchend="onTabPressEnd"
-                            @touchcancel="onTabPressEnd"
+                            @touchend="onTabPressEnd(i, $event)"
+                            @touchcancel="onTabPressEnd(i, $event)"
                         >
                             <span v-if="editingTab !== i" class="aep-tab-name" :title="t.title" @dblclick.stop="startRename(i)">
                                 {{ t.title || $t('article.untitledTab') }}
@@ -273,16 +272,14 @@
                                 <font-awesome-icon icon="times" />
                             </button>
                         </div>
-                        <!-- v1.4.1（需求）：移动端新增页签按钮排在最末尾 -->
+                        <!-- v1.4.2（需求）：新增页签按钮固定在列表末尾，桌面端与移动端一致 -->
                         <button
-                            v-if="isMobile"
                             type="button"
                             class="aep-tab aep-tab-add-end"
                             :title="$t('article.addTab')"
                             :aria-label="$t('article.addTab')"
                             @click.stop="addTab"
                         >
-                            <!-- v1.4.1.1（需求）：移动端只要图标，不带文字 -->
                             <font-awesome-icon icon="plus" />
                         </button>
                     </div>
@@ -314,7 +311,12 @@
                 </div>
             </div>
 
-            <FilePickerDialog v-model="pickerVisible" :instance-id="instanceId" @confirm="onCoverPicked" />
+            <FilePickerDialog
+                v-model="pickerVisible"
+                :instance-id="instanceId"
+                :upload-kind="type === 'todo' ? 'todo' : 'article'"
+                @confirm="onCoverPicked"
+            />
         </template>
 
         <div v-else-if="!loading" class="aep-empty">
@@ -600,8 +602,11 @@ export default {
     },
     mounted() {
         this.syncViewport();
-        // 手机上先把「摘要 / 封面 / 分类 / 标签」收起来，把高度让给正文
-        if (this.isMobile) this.fieldsOpen = false;
+        /*
+         * v1.4.2（需求）：手机上不再默认把「摘要 / 封面 / 分类 / 标签」收起来。
+         * 那一层折叠已经移除，附属信息只有一个开关（点「附属信息」栏整块收起 / 展开），
+         * 与桌面端一致；默认展开也不会挤掉正文 —— 需要空间时点一下栏目标题即可。
+         */
         /*
          * v1.4.1.1（需求：待办编辑区改成笔记样式）：
          * 标题已经在编辑器的工具栏下一行，模块区只剩摘要 / 备注 / 封面 / 分类，
@@ -913,9 +918,37 @@ export default {
                 this.onTabPressEnd();
             }
         },
-        onTabPressEnd() {
+        onTabPressEnd(i, ev) {
             clearTimeout(this.pressTimer);
             this.pressTimer = null;
+            /*
+             * v1.4.2（需求：移动端双击页签名改名）
+             *
+             * 桌面端靠 span 上的 @dblclick。触屏不会稳定地派发 dblclick ——
+             * 有的浏览器直接吞掉，有的把双击当成「双击缩放」，表现出来就是
+             * 「双击没反应」甚至「页面像是刷新了一下」（第二次 tap 触发了合成 click，
+             * 又把当前页签重新加载了一遍）。
+             * 这里自己做双击判定：同一条页签 320ms 内第二次抬手 → 进入改名，
+             * 并阻止这一次的默认行为，合成 click 与双击缩放都不会发生。
+             */
+            if (!this.isMobile) return;
+            /* onTabPressMove 取消长按时也会调进来，那时没有 index，不需要做双击判定 */
+            if (typeof i !== 'number') return;
+            if (this.pressFired) {
+                this._lastTapAt = 0;
+                this._lastTapIndex = -1;
+                return;
+            }
+            const now = Date.now();
+            if (this._lastTapIndex === i && now - (this._lastTapAt || 0) < 320) {
+                if (ev && ev.cancelable) ev.preventDefault();
+                this._lastTapAt = 0;
+                this._lastTapIndex = -1;
+                this.startRename(i);
+                return;
+            }
+            this._lastTapAt = now;
+            this._lastTapIndex = i;
         },
         openTabMenu(i) {
             if (i < 0 || i >= this.tabs.length) return;
@@ -1473,7 +1506,12 @@ export default {
     color: var(--el-text-color-placeholder);
 }
 .aep-due-picker {
-    width: 176px;
+    /*
+     * v1.4.2（需求：截止时间输入框缩短到刚好显示完日期和时间）
+     * 格式去掉秒（见模板 format），宽度按「2026-11-29 18:40」+ 日历图标实测收紧：
+     * 原来 176px 留着给秒，右边还会被图标挤掉半个字。
+     */
+    width: 156px;
 }
 .aep-due-picker .el-input__wrapper {
     box-shadow: none;

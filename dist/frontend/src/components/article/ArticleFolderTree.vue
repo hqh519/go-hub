@@ -126,6 +126,8 @@
                                     </el-dropdown-item>
                                     <el-dropdown-item command="child" :divided="type === 'todo'">{{ $t('article.newSubFolder') }}</el-dropdown-item>
                                     <el-dropdown-item command="rename">{{ $t('article.renameFolder') }}</el-dropdown-item>
+                                    <!-- v1.4.2（需求）：分类「更改实例」—— 连同子分类与其中的内容整体搬走 -->
+                                    <el-dropdown-item command="changeInstance">{{ $t('article.changeInstance') }}</el-dropdown-item>
                                     <el-dropdown-item command="delete" divided>{{ $t('article.deleteFolder') }}</el-dropdown-item>
                                 </el-dropdown-menu>
                             </template>
@@ -147,15 +149,25 @@
                 <span>{{ $t('memo.trash') }}</span>
             </button>
         </div>
+        <!-- v1.4.2（需求）：分类「更改实例」的接收实例面板（与其它页面同一个组件） -->
+        <ChangeInstanceDialog
+            v-model="changeInstanceVisible"
+            :instance-id="instanceId"
+            :title="$t('article.changeInstanceTitle')"
+            :tip="$t('article.changeInstanceTip', { name: changeInstanceName || '—' })"
+            @pick="doChangeInstance"
+        />
     </div>
 </template>
 
 <script>
 import { ElMessage, ElMessageBox } from 'element-plus';
-import { fetchFolders, createFolder, updateFolder, deleteFolder, reorderFolders, articleError } from '@/utils/articleApi';
+import ChangeInstanceDialog from '@/components/ChangeInstanceDialog.vue';
+import { fetchFolders, createFolder, updateFolder, deleteFolder, reorderFolders, changeFolderInstance, articleError } from '@/utils/articleApi';
 
 export default {
     name: 'ArticleFolderTree',
+    components: { ChangeInstanceDialog },
     props: {
         /** article | todo —— 两套分类树互不相干 */
         type: { type: String, default: 'article' },
@@ -172,6 +184,10 @@ export default {
             search: '',
             expandedKeys: [],
             allExpanded: false,
+            /** v1.4.2：分类「更改实例」 */
+            changeInstanceVisible: false,
+            changeInstanceId: '',
+            changeInstanceName: '',
         };
     },
     computed: {
@@ -275,6 +291,13 @@ export default {
         async onCommand(cmd, data) {
             /* v1.4.1.16（需求）：在该分类下直接新建待办，交给页面去建（页面才知道当前实例 / 列表刷新） */
             if (cmd === 'newTodo') return this.$emit('new-todo', String(data.id || ''));
+            /* v1.4.2（需求）：更改实例 —— 先弹「选择接收实例」，选中后由 doChangeInstance 搬 */
+            if (cmd === 'changeInstance') {
+                this.changeInstanceId = String(data.id || '');
+                this.changeInstanceName = String(data.name || '');
+                this.changeInstanceVisible = true;
+                return;
+            }
             if (cmd === 'child') return this.promptCreate(data.id);
             if (cmd === 'rename') {
                 let name = '';
@@ -317,6 +340,23 @@ export default {
                 } catch (e) {
                     ElMessage.error(articleError(e).message || this.$t('article.saveFail'));
                 }
+            }
+        },
+        /**
+         * v1.4.2（需求）：把分类（含子分类与其中内容）搬到另一个实例。
+         * 搬完这棵树里就没有它了 —— 重载 + 通知宿主刷新列表。
+         */
+        async doChangeInstance(toInstanceId) {
+            const id = String(this.changeInstanceId || '');
+            if (!id) return;
+            try {
+                await changeFolderInstance(id, toInstanceId);
+                if (this.active === id) this.$emit('select', '__all');
+                await this.reload();
+                this.$emit('changed');
+                ElMessage.success(this.$t('article.changeInstanceDone'));
+            } catch (e) {
+                ElMessage.error(articleError(e).message || this.$t('article.saveFail'));
             }
         },
         async onNodeDrop(dragging, drop, type) {

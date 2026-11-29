@@ -301,34 +301,33 @@
                         v1.4.1.2（需求）：标记栏移到编辑区末尾行的下方，这里不再显示。
                     -->
                 </div>
-                <!-- 标签行：交互与瞬间发布页一致（输入即查候选，空格 / 回车成标签） -->
-                <div class="me-tags">
-                    <span v-for="(t, i) in tags" :key="`tg-${t.name}-${i}`" class="me-tag">
-                        {{ t.name }}
-                        <button type="button" class="me-tag-x" @click="removeTag(i)">
-                            <font-awesome-icon icon="times" />
-                        </button>
+                <!--
+                    v1.4.2（需求：位置栏与标签栏互换位置）
+                    位置栏上移到输入区上方（原来在编辑区末尾、标记栏上面），
+                    与「标记 + 标签」那一组分开 —— 位置属于「这篇写在哪儿」，
+                    跟标题、心情、天气一样是「前面先说清楚」的信息。
+                    样式补一个 is-top：原来朝上画分隔线（因为它在正文下方），
+                    现在在正文上方，线要改到下面。
+                -->
+                <div v-if="note" class="me-loc-bar is-top">
+                    <span class="me-loc-field">
+                        <el-autocomplete
+                            v-model="location"
+                            class="me-loc-ac"
+                            size="small"
+                            :fetch-suggestions="queryLocation"
+                            :placeholder="$t('notes.locationPlaceholder')"
+                            :trigger-on-focus="true"
+                            clearable
+                            maxlength="80"
+                            popper-class="me-loc-popper"
+                            @change="onLocationChange"
+                        >
+                            <template #prefix>
+                                <font-awesome-icon icon="location-dot" class="me-loc-icon" />
+                            </template>
+                        </el-autocomplete>
                     </span>
-                    <input
-                        v-model="tagInput"
-                        class="me-tag-input"
-                        :placeholder="tags.length ? '' : $t('memo.tagPlaceholder')"
-                        @keydown.enter.prevent="commitTag"
-                        @keydown.space.prevent="commitTag"
-                        @keydown.delete="onTagBackspace"
-                        @input="onTagInput"
-                        @focus="loadTagCandidates"
-                        @blur="onTagBlur"
-                    />
-                    <div v-if="tagCandidates.length" class="me-tag-suggest">
-                        <button
-                            v-for="c in tagCandidates"
-                            :key="`tc-${c.id}`"
-                            type="button"
-                            class="me-tag-sug-item"
-                            @mousedown.prevent="pickTag(c.name)"
-                        >{{ c.name }}</button>
-                    </div>
                 </div>
             </div>
 
@@ -425,29 +424,9 @@
                 <div v-show="mode === 'source'" ref="sourceEl" class="me-source"></div>
 
                 <!--
-                    v1.4.1.12（需求）：位置独占一行，放在「标记」行的上一行。
-                    与标记栏同一套内边距 / 分隔线 / 底色，只是内容换成一个整行的位置输入框。
+                    v1.4.2（需求）：位置栏已上移到输入区上方（见 .me-head 里的 .me-loc-bar.is-top），
+                    这里不再渲染。
                 -->
-                <div v-if="note" class="me-loc-bar">
-                    <span class="me-loc-field">
-                        <el-autocomplete
-                            v-model="location"
-                            class="me-loc-ac"
-                            size="small"
-                            :fetch-suggestions="queryLocation"
-                            :placeholder="$t('notes.locationPlaceholder')"
-                            :trigger-on-focus="true"
-                            clearable
-                            maxlength="80"
-                            popper-class="me-loc-popper"
-                            @change="onLocationChange"
-                        >
-                            <template #prefix>
-                                <font-awesome-icon icon="location-dot" class="me-loc-icon" />
-                            </template>
-                        </el-autocomplete>
-                    </span>
-                </div>
 
                 <!--
                     v1.4.1.2（需求）：标记栏从「标签栏上一行」移到编辑区末尾行的下方，
@@ -487,6 +466,41 @@
                             @change="commitMarker"
                         />
                     </span>
+                </div>
+
+                <!--
+                    v1.4.2（需求：标签栏移到「标记」栏的下一行）
+                    交互与瞬间发布页一致（输入即查候选，空格 / 回车成标签）。
+                    位置从标题区挪到这里：标签属于「正文写完之后再归类」的动作，
+                    与标记挨在一起更顺手，标题区也因此只剩标题 / 时间 / 心情 / 天气 / 位置。
+                -->
+                <div class="me-tags is-bottom">
+                    <span v-for="(t, i) in tags" :key="`tg-${t.name}-${i}`" class="me-tag">
+                        {{ t.name }}
+                        <button type="button" class="me-tag-x" @click="removeTag(i)">
+                            <font-awesome-icon icon="times" />
+                        </button>
+                    </span>
+                    <input
+                        v-model="tagInput"
+                        class="me-tag-input"
+                        :placeholder="tags.length ? '' : $t('memo.tagPlaceholder')"
+                        @keydown.enter.prevent="commitTag"
+                        @keydown.space.prevent="commitTag"
+                        @keydown.delete="onTagBackspace"
+                        @input="onTagInput"
+                        @focus="loadTagCandidates"
+                        @blur="onTagBlur"
+                    />
+                    <div v-if="tagCandidates.length" class="me-tag-suggest">
+                        <button
+                            v-for="c in tagCandidates"
+                            :key="`tc-${c.id}`"
+                            type="button"
+                            class="me-tag-sug-item"
+                            @mousedown.prevent="pickTag(c.name)"
+                        >{{ c.name }}</button>
+                    </div>
                 </div>
             </div>
 
@@ -999,6 +1013,9 @@
                 <button type="button" class="me-ctx-item" @click="gutterAction('focus')">
                     <font-awesome-icon icon="crosshairs" class="me-ctx-icon" />
                     <span>{{ isFocusedBlock(gutterMenu.pos) ? $t('memo.focusBlockExit') : $t('memo.focusBlock') }}</span>
+                </button>
+                <button type="button" class="me-ctx-item" @click="gutterAction('insertBefore')">
+                    <font-awesome-icon icon="arrow-up" class="me-ctx-icon" /><span>{{ $t('memo.gutterInsertBefore') }}</span>
                 </button>
                 <button type="button" class="me-ctx-item" @click="gutterAction('insertAfter')">
                     <font-awesome-icon icon="plus" class="me-ctx-icon" /><span>{{ $t('memo.gutterInsertAfter') }}</span>
@@ -1544,6 +1561,7 @@
         <FilePickerDialog
             v-model="pickerVisible"
             :instance-id="instanceId"
+            :upload-kind="docKind || 'memo'"
             @confirm="onPicked"
         />
 
@@ -2756,9 +2774,32 @@ const BlockRef = Node.create({
  * 提示块（callout）—— 容器块，里面可以放任意块。
  * 用 `data-callout` 而不是 class 做识别，class 留给样式、可能被用户改。
  */
-/** v1.3.5.2：没自定义标签时，各类型的默认文字（与 markdown.js 的映射保持一致） */
+/**
+ * v1.3.5.2：没自定义标签时，各类型的默认文字（与 markdown.js 的映射保持一致）
+ * v1.4.2（需求）：info 类型的默认文字由 `NOTE` 改为「提示块」。
+ * 只改 info —— 其余四种（TIP / IMPORTANT / WARNING / CAUTION）本身就是自解释的英文术语，
+ * 而且 left border 的颜色已经承担了类型区分，没必要一起中文化。
+ */
 const CALLOUT_DEFAULT_TAG = {
+    info: '提示块', tip: 'TIP', important: 'IMPORTANT', warning: 'WARNING', danger: 'CAUTION',
+};
+/**
+ * v1.4.2：markdown 里 `> [!NOTE]` 的规范英文标签。
+ *
+ * 为什么要单独列一份：存量内容解析出来时 attrs.tag 是 `NOTE`（解析器把方括号里的字面量原样存下），
+ * 不是空串。如果只改 CALLOUT_DEFAULT_TAG，这些老提示块仍会显示 NOTE —— 需求要的是「默认显示提示块」。
+ * 所以把「等于该类型规范英文标签」也当作「没自定义」，显示时换成中文默认字。
+ * 序列化仍写回规范英文标签（markdown.js 的 GITHUB_ALERT_TAG），往返不会抖动。
+ */
+const CALLOUT_CANON_TAG = {
     info: 'NOTE', tip: 'TIP', important: 'IMPORTANT', warning: 'WARNING', danger: 'CAUTION',
+};
+/** 取「显示用的标签文字」：未自定义 / 等于规范英文标签 → 中文默认字 */
+const calloutLabelText = (attrs) => {
+    const type = String((attrs && attrs.type) || 'info');
+    const raw = String((attrs && attrs.tag) || '').trim();
+    if (!raw || raw === CALLOUT_CANON_TAG[type]) return CALLOUT_DEFAULT_TAG[type] || '提示块';
+    return raw;
 };
 
 const Callout = Node.create({
@@ -2800,6 +2841,14 @@ const Callout = Node.create({
      * v1.3.5.2（需求：提示块的 NOTE 要能直接编辑）
      * 标签做成 contenteditable 的 span，失焦 / 回车时写回 attrs.tag；
      * 正文仍由 contentDOM 交给 ProseMirror，两边互不干扰（ignoreMutation 只放行正文）。
+     *
+     * v1.4.2（需求：标签区「可以修改内容、可以退格删除内容」）：
+     *   ① 之前只拦了 keydown，`beforeinput` / `input` 仍会冒泡到 view.dom，
+     *      ProseMirror 见到「不在 contentDOM 内的输入」会 preventDefault，表现就是打不进字、
+     *      退格没反应 —— 现在把这两个事件也在标签上截住，编辑完全交给浏览器原生处理；
+     *   ② 「删空」不再强行回填 NOTE：先清空显示，失焦后回落到该类型的默认字（提示块）；
+     *   ③ 输入等于默认字（提示块）时按「没自定义」处理，写回空 tag，
+     *      避免把中文默认字当成用户自定义标签写进 markdown（会变成 `> [!提示块]`）。
      */
     addNodeView() {
         return ({ node, editor, getPos }) => {
@@ -2818,7 +2867,7 @@ const Callout = Node.create({
                 const type = String(attrs.type || 'info');
                 dom.className = `gh-callout gh-callout-${type}`;
                 dom.setAttribute('data-callout', type);
-                const text = String(attrs.tag || '').trim() || CALLOUT_DEFAULT_TAG[type] || 'NOTE';
+                const text = calloutLabelText(attrs);
                 dom.setAttribute('data-callout-tag', text);
                 if (document.activeElement !== label) label.textContent = text;
             };
@@ -2826,15 +2875,21 @@ const Callout = Node.create({
 
             const commit = () => {
                 const pos = typeof getPos === 'function' ? getPos() : -1;
-                if (pos < 0) return;
-                const next = String(label.textContent || '').trim().slice(0, 24) || 'NOTE';
-                label.textContent = next;
-                const cur = editor.state.doc.nodeAt(pos);
-                if (!cur || cur.type.name !== 'callout') return;
+                const typed = String(label.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 24);
+                const cur = pos < 0 ? null : editor.state.doc.nodeAt(pos);
+                const type = String((cur && cur.attrs.type) || node.attrs.type || 'info');
+                /* 打成默认字 / 删空 → 都视为「没自定义」，tag 存空串 */
+                const next = !typed || typed === CALLOUT_DEFAULT_TAG[type] ? '' : typed;
+                label.textContent = calloutLabelText({ type, tag: next });
+                if (pos < 0 || !cur || cur.type.name !== 'callout') return;
                 if (String(cur.attrs.tag || '') === next) return;
                 editor.view.dispatch(editor.state.tr.setNodeMarkup(pos, undefined, { ...cur.attrs, tag: next }));
             };
             label.addEventListener('blur', commit);
+            /* 原生编辑：这三个事件都别让 ProseMirror 看到，否则会被当成非法输入拦掉 */
+            ['beforeinput', 'input', 'compositionstart', 'compositionupdate', 'compositionend'].forEach((evt) => {
+                label.addEventListener(evt, (ev) => ev.stopPropagation());
+            });
             label.addEventListener('keydown', (ev) => {
                 ev.stopPropagation();
                 if (ev.key === 'Enter') {
@@ -2843,7 +2898,7 @@ const Callout = Node.create({
                 }
                 if (ev.key === 'Escape') {
                     ev.preventDefault();
-                    label.textContent = String(node.attrs.tag || '');
+                    label.textContent = calloutLabelText(node.attrs);
                     label.blur();
                 }
             });
@@ -3925,6 +3980,46 @@ function toggleListTypeAtCaret(editor, target) {
     return editor.chain().focus()[cmd]().run();
 }
 
+/**
+ * v1.4.2（需求）：在 pos 处的块后面补一个空段落。
+ *
+ * 为什么需要：提示块 / 代码块 / HTML 块 / 网页嵌入 / 公式块都是「原子块」或容器块，
+ * 插到文末时后面没有可点的位置，想接着写只能先按方向键或再插一个段落；
+ * 插在中间时也常常贴着下一块，视觉上挤在一起。统一在这类块插入后补一行空行。
+ *
+ * 已经是一个空段落就不再补（避免连续插入时堆出一串空行）。
+ * 插入位置在光标之后，选区不会被映射走 —— 光标仍留在新块里，可以直接打字。
+ */
+function ensureParagraphAfter(editor, pos) {
+    if (!editor || typeof pos !== 'number' || pos < 0) return false;
+    const doc = editor.state.doc;
+    const node = doc.nodeAt(pos);
+    if (!node) return false;
+    const after = pos + node.nodeSize;
+    if (after > doc.content.size) return false;
+    const next = doc.resolve(after).nodeAfter;
+    if (next && next.type.name === 'paragraph' && next.content.size === 0) return false;
+    try {
+        editor.view.dispatch(editor.state.tr.insert(after, editor.schema.nodes.paragraph.create()));
+        return true;
+    } catch (e) {
+        return false;
+    }
+}
+
+/**
+ * v1.4.2：代码块的工具栏入口 —— 转成代码块后补一行空行。
+ * 取消代码块（wasActive=true）时不补，否则每点一次都会多一个空段落。
+ */
+function toggleCodeBlockAtCaret(editor) {
+    if (!editor) return;
+    const wasActive = editor.isActive('codeBlock');
+    editor.chain().focus().toggleCodeBlock().run();
+    if (wasActive || !editor.isActive('codeBlock')) return;
+    const { $from } = editor.state.selection;
+    ensureParagraphAfter(editor, $from.before($from.depth));
+}
+
 const TOOLS = {
     bold: { icon: 'bold', label: 'memo.toolBold', run: (e) => e.chain().focus().toggleBold().run(), active: (e) => e && e.isActive('bold') },
     italic: { icon: 'italic', label: 'memo.toolItalic', run: (e) => e.chain().focus().toggleItalic().run(), active: (e) => e && e.isActive('italic') },
@@ -3952,7 +4047,7 @@ const TOOLS = {
     taskList: { icon: 'check-square', label: 'memo.toolTask', run: (e) => toggleListTypeAtCaret(e, 'taskList'), active: (e) => e && e.isActive('taskList') },
     blockquote: { icon: 'quote-right', label: 'memo.toolQuote', run: (e) => e.chain().focus().toggleBlockquote().run(), active: (e) => e && e.isActive('blockquote') },
     /* v1.3.3.3（需求）：代码块图标改成 `{}` */
-    codeBlock: { svgKey: 'svgBraces', label: 'memo.toolCodeBlock', run: (e) => e.chain().focus().toggleCodeBlock().run(), active: (e) => e && e.isActive('codeBlock') },
+    codeBlock: { svgKey: 'svgBraces', label: 'memo.toolCodeBlock', run: (e) => toggleCodeBlockAtCaret(e), active: (e) => e && e.isActive('codeBlock') },
     hr: { icon: 'minus', label: 'memo.toolHr', run: (e) => e.chain().focus().setHorizontalRule().run() },
     link: { icon: 'link', label: 'memo.toolLink', run: null, active: (e) => e && e.isActive('link') },
     image: { icon: 'image', label: 'memo.toolImage', run: null },
@@ -4518,6 +4613,12 @@ export default {
          *   history: false    —— 关闭历史快照（文章本期没有历史表）
          */
         api: { type: Object, default: null },
+        /**
+         * v1.4.2（需求）：当前编辑器属于哪一类内容的页面 —— memo / todo / article。
+         * 只影响「上传到图床」面板的默认目录（/notes/memo|todo|article/年/月）。
+         * 默认 memo：记事页不传也对；待办与文章由外层显式传。
+         */
+        docKind: { type: String, default: 'memo' },
         /**
          * v1.4.0：隐藏编辑器自带的「标题 / 元信息 / 标签」三行。
          * 文章编辑页自己提供标题、标签等模块，编辑区只负责正文与工具条，
@@ -7782,6 +7883,14 @@ export default {
                 }
             } else if (action === 'duplicate') {
                 ed.chain().focus().insertContentAt(pos + node.nodeSize, node.toJSON()).run();
+            } else if (action === 'insertBefore') {
+                /*
+                 * v1.4.2（需求）：块菜单增加「上方插入空行」。
+                 * selectBlockAt(pos) 已经把这一块选成 NodeSelection，直接在 pos 插入会被
+                 * insertContentAt 当成「替换选中范围」把原块吃掉 —— 先把光标收进块首，
+                 * 再在块前插入空段落；插入后新的空段落占 [pos, pos+2)，光标天然落在里面。
+                 */
+                ed.chain().focus().setTextSelection(pos + 1).insertContentAt(pos, { type: 'paragraph' }).run();
             } else if (action === 'insertAfter') {
                 ed.chain().focus().insertContentAt(pos + node.nodeSize, { type: 'paragraph' }).run();
             } else if (action === 'annotate') {
@@ -8050,7 +8159,10 @@ export default {
             }
             if (!url) return;
             if (this.mode !== 'wysiwyg') this.mode = 'wysiwyg';
+            const pos = this.editor.state.selection.from;
             this.editor.chain().focus().insertContent({ type: 'iframe', attrs: { src: url, height: 420 } }).run();
+            /* v1.4.2：网页嵌入后面补一行空行 */
+            ensureParagraphAfter(this.editor, pos);
             this.onEditorUpdate();
         },
         openHtmlBlock(pos) {
@@ -8377,7 +8489,7 @@ export default {
             this.uploading = true;
             const notice = ElMessage({ message: this.$t('memo.uploading'), duration: 0 });
             try {
-                const hit = await uploadOne(file, { uploadFolder: defaultUploadFolder('memo'), instanceId: this.instanceId }, { source: 'Attachment' });
+                const hit = await uploadOne(file, { uploadFolder: defaultUploadFolder(this.docKind || 'memo'), instanceId: this.instanceId }, { source: 'Attachment' });
                 // 存相对地址：换域名 / 换渠道后历史笔记不会挂图（笔记只存引用，不存绝对 URL）
                 const src = `/file/${encodeURIComponent(hit.id)}`;
                 if (this.editor) this.editor.chain().focus().setImage({ src, alt: hit.name || '' }).run();
@@ -8407,6 +8519,16 @@ export default {
             if (!list.length) return;
             const ed = this.editor;
             if (this.mode !== 'wysiwyg') this.mode = 'wysiwyg';
+            /*
+             * v1.4.2（需求：多选 / 多张上传时要把每一个文件都插进去）
+             *
+             * 原来是「逐个 chain().focus().setImage()」，每次插入都会重设选区：
+             * 图片是块级节点，第一张插完后选区落到该图片的 NodeSelection 上，
+             * 第二张再 setImage 就变成「替换选中的那张图」—— 最后只剩一张。
+             * 现在先统一收集成节点数组，一次 insertContentAt 落盘：
+             * 顺序稳定、只有一次事务，也不会互相覆盖。
+             */
+            const nodes = [];
             for (const f of list) {
                 const id = String(f?.id || f?.fileId || f?.name || f?.path || '');
                 const rawUrl = String(f?.url || f?.src || '');
@@ -8415,27 +8537,24 @@ export default {
                 const mime = String(f.mime || f.type || '');
                 const name = String(f.originalName || f.fileName || f.name || id || '附件');
                 const kind = f.mediaKind === 'other' ? 'file' : f.mediaKind || mediaKindOfMime(mime);
-                try {
-                    if (kind === 'image') {
-                        ed.chain().focus().setImage({ src, alt: name }).run();
-                        continue;
-                    }
-                    const node =
-                        kind === 'video'
-                            ? { type: 'video', attrs: { src, poster: '' } }
-                            : kind === 'audio'
-                              ? { type: 'audio', attrs: { src } }
-                              : { type: 'fileAttachment', attrs: { href: src, name } };
-                    // 插到当前块之后，并补一个空段落收尾，保证块级节点独占一行
-                    const at = ed.state.selection.to;
-                    ed.chain()
-                        .focus()
-                        .insertContentAt(at, [node, { type: 'paragraph' }])
-                        .run();
-                } catch (e) {
-                    console.warn('[memo] 插入文件失败', e);
-                    ElMessage.error(this.$t('memo.insertFileFail'));
+                if (kind === 'image') {
+                    nodes.push({ type: 'image', attrs: { src, alt: name } });
+                } else if (kind === 'video') {
+                    nodes.push({ type: 'video', attrs: { src, poster: '' } });
+                } else if (kind === 'audio') {
+                    nodes.push({ type: 'audio', attrs: { src } });
+                } else {
+                    nodes.push({ type: 'fileAttachment', attrs: { href: src, name } });
                 }
+            }
+            if (!nodes.length) return;
+            /* 末尾补一个空段落：块级节点插到文末时后面没有可点的位置 */
+            try {
+                const at = ed.state.selection.to;
+                ed.chain().focus().insertContentAt(at, nodes.concat([{ type: 'paragraph' }])).run();
+            } catch (e) {
+                console.warn('[memo] 插入文件失败', e);
+                ElMessage.error(this.$t('memo.insertFileFail'));
             }
             this.onEditorUpdate();
         },
@@ -8454,7 +8573,7 @@ export default {
             this.uploadPrefill = {
                 channelId: '',
                 instanceId: this.instanceId || '',
-                uploadFolder: defaultUploadFolder('memo'),
+                uploadFolder: defaultUploadFolder(this.docKind || 'memo'),
             };
             this.uploadTargetVisible = true;
         },
@@ -9650,10 +9769,13 @@ export default {
             const ed = this.editor;
             if (!ed) return;
             if (this.mode !== 'wysiwyg') this.mode = 'wysiwyg';
+            const pos = ed.state.selection.from;
             ed.chain()
                 .focus()
                 .insertContent({ type: 'callout', attrs: { type: 'info' }, content: [{ type: 'paragraph' }] })
                 .run();
+            /* v1.4.2：提示块后面补一行空行 */
+            ensureParagraphAfter(ed, pos);
             this.onEditorUpdate();
         },
 
@@ -9679,9 +9801,12 @@ export default {
             const ed = this.editor;
             if (!ed) return;
             if (this.mode !== 'wysiwyg') this.mode = 'wysiwyg';
+            const pos = ed.state.selection.from;
             ed.chain().focus()
                 .insertContent({ type: 'mathBlock', attrs: { formula: String(value || '').trim() } })
                 .run();
+            /* v1.4.2：公式块后面补一行空行 */
+            ensureParagraphAfter(ed, pos);
             this.onEditorUpdate();
         },
 
@@ -9792,7 +9917,7 @@ export default {
             try {
                 const hit = await uploadOne(
                     file,
-                    { uploadFolder: defaultUploadFolder('memo'), instanceId: this.instanceId },
+                    { uploadFolder: defaultUploadFolder(this.docKind || 'memo'), instanceId: this.instanceId },
                     { source: 'Attachment' }
                 );
                 const url = String((hit && (hit.src || hit.url)) || '');
@@ -11950,8 +12075,11 @@ export default {
         /**
          * v1.4.1.12（需求）：选中文本工具菜单的弹出时机。
          *   · 鼠标拖选过程中（pointerdown 还没 up）→ 先收起、不弹；
-         *   · 松开鼠标后隔 1 秒再弹（期间选区又变了就重新计时）；
+         *   · 松开鼠标后隔 200ms 再弹（期间选区又变了就重新计时）；
          *   · 键盘选择 / 程序设置选区 → 立即弹（不受这条延迟影响）。
+         *
+         * v1.4.2（需求）：延迟由 1000ms 改为 200ms —— 1 秒太慢，选完想加粗要等一下。
+         * 200ms 既躲得开「拖选过程中选区连续变化」的抖动，又基本是松手即弹的手感。
          */
         queueSelBubble(from, to) {
             if (this._selBubbleTimer) {
@@ -11976,7 +12104,7 @@ export default {
                 /* 选区在等待期间又变了：交给那一次 onSelectionChange 处理 */
                 if (sel.from !== from || sel.to !== to) return;
                 this.placeSelBubble(from, to);
-            }, 1000);
+            }, 200);
         },
     },
 };
@@ -12098,6 +12226,12 @@ export default {
     padding: 4px 16px;
     /* v1.4.1.3：改用编辑区自己的分隔线色（白天在护眼绿底上也看得见） */
     border-bottom: 1px solid var(--me-divider, var(--el-border-color-lighter));
+}
+/* v1.4.2：标签栏挪到正文下方（标记栏之后），分隔线改画在上边 */
+.me-tags.is-bottom {
+    border-bottom: none;
+    border-top: 1px solid var(--me-divider, var(--el-border-color-lighter));
+    background: var(--me-bg, transparent);
 }
 .me-tag {
     display: inline-flex;
@@ -12753,6 +12887,11 @@ export default {
     padding: 4px 16px;
     border-top: 1px solid var(--me-divider, var(--el-border-color-lighter));
     background: var(--me-bg, transparent);
+}
+/* v1.4.2：位置栏挪到正文上方，分隔线改画在下边 */
+.me-loc-bar.is-top {
+    border-top: none;
+    border-bottom: 1px solid var(--me-divider, var(--el-border-color-lighter));
 }
 .me-loc-field {
     flex: 1 1 auto;
@@ -14111,6 +14250,29 @@ export default {
     margin-bottom: 0;
 }
 /*
+ * v1.4.2（需求：列表项里的子级块不要占满整行）
+ * ---------------------------------------------------------------------------
+ * 表格 / 页签块 / 图片这类「原子块」放进去后，宽度按列表项内容盒算，
+ * 于是从项的左边一路顶到编辑区右边缘 —— 列表本身是缩进的，块却铺满整行，
+ * 看上去比上级文字还宽，层级关系也就读不出来了。
+ *
+ * 处理：列表项内的块统一在右侧留出 1.2em 的内缩（用变量方便统一调），
+ * 让块明显「落在这一项里面」，同时表格不会被压得太窄（它自带横向滚动）。
+ * 只作用于编辑态；预览 / 公开页不改 —— 那里没有「正在编辑哪一项」的语境。
+ */
+.me-wysiwyg {
+    --me-li-block-inset: 1.2em;
+}
+.me-wysiwyg :deep(.gh-editor-content li :is(table.gh-table, .gh-tabs, .gh-codeblock, .gh-callout, .gh-math, .gh-html-block-wrap, .gh-iframe-wrap, .gh-noteembed, .gh-blockref-card, .gh-file, .gh-video, .gh-audio)) {
+    margin-right: var(--me-li-block-inset, 1.2em);
+}
+.me-wysiwyg :deep(.gh-editor-content li > img),
+.me-wysiwyg :deep(.gh-editor-content li > div > img),
+.me-wysiwyg :deep(.gh-editor-content li > p > img) {
+    margin-right: var(--me-li-block-inset, 1.2em);
+    max-width: calc(100% - var(--me-li-block-inset, 1.2em));
+}
+/*
  * v1.3.4.1（需求：任务列表上下级层叠在同一位置）
  * ---------------------------------------------------------------------------
  * 上一版把任务项里的子列表整体左移 1.5em，为的是让子弹点对齐层级竖线；
@@ -14137,6 +14299,28 @@ export default {
 .me-preview :deep(ul:has(input[type='checkbox'])) {
     list-style: none;
     padding-left: 0.2em;
+}
+/*
+ * v1.4.2（需求：部分手机浏览器在任务列表前面画出黑色圆点）
+ * ---------------------------------------------------------------------------
+ * 原因：任务列表的「勾选框」是自绘的，真正的列表标识必须彻底关掉。
+ * 只在 ul 上写 list-style: none 在多数内核里够用（li 继承），但有两类情况会漏：
+ *   ① li 被设成 display:flex 之后，个别 WebView 仍然按 list-item 生成 ::marker；
+ *   ② 某些浏览器 / 输入法粘贴会把 data-type 属性丢掉，选择器直接不匹配，
+ *      退回浏览器默认的 disc 圆点 —— 于是「有的手机有、有的没有」。
+ * 这里补两道：li 自身显式关掉标识，并在 :has(勾选框) 兜住「属性丢了但确实是任务项」的情况。
+ */
+.me-wysiwyg :deep(.gh-editor-content ul[data-type='taskList'] > li),
+.me-wysiwyg :deep(.gh-editor-content li:has(> label > input[type='checkbox'])),
+.me-preview :deep(ul:has(input[type='checkbox']) > li) {
+    list-style: none;
+    list-style-type: none;
+}
+.me-wysiwyg :deep(.gh-editor-content ul[data-type='taskList'] > li::marker),
+.me-wysiwyg :deep(.gh-editor-content li:has(> label > input[type='checkbox'])::marker),
+.me-preview :deep(ul:has(input[type='checkbox']) > li::marker) {
+    content: '';
+    display: none;
 }
 .me-wysiwyg :deep(.gh-editor-content ul[data-type='taskList'] li),
 .me-preview :deep(ul:has(input[type='checkbox']) li) {
@@ -14650,6 +14834,15 @@ export default {
     border-left: 3px solid var(--el-color-primary);
     background: var(--el-color-primary-light-9);
 }
+/*
+ * v1.4.2（需求）：白天模式提示块底色改成与「块代码」一致。
+ * 块代码用的是 --gh-code-bg（由编辑区底色派生：出厂 #C7EDCC 下是淡绿）；
+ * 而提示块原来固定 --el-color-primary-light-9（淡蓝），压在护眼绿底上是一块突兀的蓝斑。
+ * 只在白天改 —— 夜间 --gh-code-bg 为空，仍旧回落到原来的浅色块，观感不变。
+ */
+html:not(.dark) .me-wysiwyg :deep(.gh-editor-content .gh-callout) {
+    background: var(--gh-code-bg, var(--el-fill-color-lighter));
+}
 .me-wysiwyg :deep(.gh-editor-content .gh-callout-content > * + *),
 .me-preview :deep(.gh-callout > * + *) {
     margin-top: 0.45em;
@@ -14737,6 +14930,17 @@ export default {
     border-radius: 8px;
     overflow: hidden;
     position: relative;
+}
+/*
+ * v1.4.2（需求）：白天模式页签块边框要在 #C7EDCC / #FFFFFF 两种底色上都看得见。
+ * --el-border-color-lighter 是 #ebeef5，压在护眼绿上等于没有线，压在纯白上也淡到几乎看不见。
+ * 改用编辑器自己的分隔线色 --me-divider（白天 rgba(0,0,0,.15)）：
+ * 半透明黑在任何浅色底上都会压出可见的灰线，换自定义底色也不用跟着改。
+ * 夜间仍用原来的 --el-border-color-lighter（深色底下它本来就够亮）。
+ */
+html:not(.dark) .me-wysiwyg :deep(.gh-editor-content .gh-tabs),
+html:not(.dark) .me-preview :deep(.gh-tabs) {
+    border-color: var(--me-divider, rgba(0, 0, 0, 0.15));
 }
 .me-wysiwyg :deep(.gh-editor-content .gh-tabs-head),
 .me-preview :deep(.gh-tabs-head) {

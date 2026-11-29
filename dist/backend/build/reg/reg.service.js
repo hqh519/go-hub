@@ -13,6 +13,7 @@ const tags_1 = require("../common/tags");
 const locations_1 = require("../common/locations");
 const markers_1 = require("../common/markers");
 const notes_util_1 = require("../notes/notes.util");
+const app_log_1 = require("../common/app-log");
 exports.REG_VALUE_TYPES = ['stock', 'flow', 'count', 'duration', 'ratio'];
 exports.REG_CURRENCIES = ['', 'CNY', 'USD'];
 exports.REG_AXIS_X = ['occurredAt', 'startAt', 'dueAt', 'createdAt'];
@@ -392,6 +393,30 @@ let RegService = class RegService {
             return { error: `条目「${existed.name}」下还有 ${count} 条登记，不能删除（可先合并到其它条目）` };
         await prisma_1.prisma.regTracker.delete({ where: { id: existed.id } });
         return { id: existed.id };
+    }
+    async changeTrackerInstance(id, owner, fromInstanceId, toInstanceId) {
+        const from = String(fromInstanceId || '');
+        const to = String(toInstanceId ?? '');
+        if (to === from)
+            return { error: '已经是当前实例' };
+        const existed = await prisma_1.prisma.regTracker.findFirst({
+            where: { id: String(id || ''), owner, instanceId: from },
+            select: { id: true, name: true },
+        });
+        if (!existed)
+            return { error: '条目不存在或无权修改' };
+        const dup = await prisma_1.prisma.regTracker.findFirst({
+            where: { owner, instanceId: to, name: existed.name },
+            select: { id: true },
+        });
+        if (dup)
+            return { error: `目标实例已有同名条目「${existed.name}」，请先改名或合并后再移动` };
+        const [, entries] = await prisma_1.prisma.$transaction([
+            prisma_1.prisma.regTracker.update({ where: { id: existed.id }, data: { instanceId: to } }),
+            prisma_1.prisma.regEntry.updateMany({ where: { trackerId: existed.id, owner }, data: { instanceId: to } }),
+        ]);
+        app_log_1.appLog.info('reg', `条目「${existed.name}」更改实例：${from || '默认'} → ${to || '默认'}（登记 ${entries.count} 条）`);
+        return { ok: true, entries: entries.count, instanceId: to };
     }
     async listEntries(q) {
         const page = Math.max(1, Math.floor(num(q.page, 1)));

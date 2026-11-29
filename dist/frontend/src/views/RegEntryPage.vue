@@ -349,7 +349,7 @@
                     <div class="reg-time-grid">
                         <div class="reg-time-cell">
                             <span class="reg-cell-label">{{ $t('reg.fieldTime') }} <em>*</em></span>
-                            <el-date-picker
+                            <QuickDateTimePicker
                                 v-model="form.occurredAt"
                                 type="datetime"
                                 class="reg-plain reg-date"
@@ -364,7 +364,7 @@
                         </div>
                         <div class="reg-time-cell">
                             <span class="reg-cell-label">{{ $t('reg.fieldStartAt') }}</span>
-                            <el-date-picker
+                            <QuickDateTimePicker
                                 v-model="form.startAt"
                                 type="datetime"
                                 class="reg-plain reg-date"
@@ -377,7 +377,7 @@
                             <span class="reg-cell-label">
                                 {{ $t('reg.fieldDueAt') }}<em v-if="isDuration">*</em>
                             </span>
-                            <el-date-picker
+                            <QuickDateTimePicker
                                 v-model="form.dueAt"
                                 type="datetime"
                                 class="reg-plain reg-date"
@@ -560,7 +560,12 @@
             </div>
         </div>
 
-        <FilePickerDialog v-model="pickerVisible" :instance-id="instanceId" @confirm="onPickedFiles" />
+        <FilePickerDialog
+            v-model="pickerVisible"
+            :instance-id="instanceId"
+            upload-kind="register"
+            @confirm="onPickedFiles"
+        />
 
         <!-- 本地上传 / 链接提取共用的目标选择（与瞬间发布页同一个组件） -->
         <UploadTargetDialog

@@ -545,24 +545,37 @@
                             <button type="button" class="reg-act" :title="$t('common.edit')" @click="openItemEdit(t)">
                                 <font-awesome-icon icon="pen-to-square" />
                             </button>
-                            <button
-                                type="button"
-                                class="reg-act"
-                                :title="$t('reg.mergeItem')"
-                                :disabled="!mergeCandidatesFor(t).length"
-                                @click="openItemMerge(t)"
+                            <!--
+                                v1.4.2（需求）：原来「合并条目」「删除条目」两个按钮占位太宽，
+                                收进「更多菜单」里；顺手在里面加「更改实例」，把该条目下的
+                                全部登记数据整体挪到同账号的另一个实例。
+                            -->
+                            <el-dropdown
+                                trigger="click"
+                                class="reg-item-more"
+                                popper-class="reg-item-more-popper"
+                                @command="(cmd) => onItemCommand(cmd, t)"
                             >
-                                <font-awesome-icon icon="code-branch" />
-                            </button>
-                            <button
-                                type="button"
-                                class="reg-act is-danger"
-                                :title="$t('reg.itemDelete')"
-                                :disabled="Number(t.count) > 0"
-                                @click="removeItem(t)"
-                            >
-                                <font-awesome-icon icon="trash" />
-                            </button>
+                                <button type="button" class="reg-act" :title="$t('common.more')">
+                                    <font-awesome-icon icon="ellipsis-v" />
+                                </button>
+                                <template #dropdown>
+                                    <el-dropdown-menu>
+                                        <el-dropdown-item command="merge" :disabled="!mergeCandidatesFor(t).length">
+                                            <font-awesome-icon icon="code-branch" class="reg-dd-icon" />
+                                            {{ $t('reg.mergeItem') }}
+                                        </el-dropdown-item>
+                                        <el-dropdown-item command="delete" :disabled="Number(t.count) > 0" divided>
+                                            <font-awesome-icon icon="trash" class="reg-dd-icon" />
+                                            {{ $t('reg.itemDelete') }}
+                                        </el-dropdown-item>
+                                        <el-dropdown-item command="instance">
+                                            <font-awesome-icon icon="right-left" class="reg-dd-icon" />
+                                            {{ $t('article.changeInstance') }}
+                                        </el-dropdown-item>
+                                    </el-dropdown-menu>
+                                </template>
+                            </el-dropdown>
                         </span>
                     </div>
                 </div>
@@ -672,12 +685,33 @@
                 <el-button size="small" type="primary" :loading="itemMerging" @click="doMerge">{{ $t('reg.mergeItem') }}</el-button>
             </template>
         </el-dialog>
+
+        <!-- v1.4.2：切换实例（与记事管理页 / 我的发布同一个组件） -->
+        <InstanceSwitchDialog
+            v-model="showInstanceDialog"
+            :instance-id="instanceId"
+            :instances="instances"
+            @switch="switchInstanceTo"
+            @manage="openInstanceManagement"
+        />
+
+        <!-- v1.4.2（需求）：登记条目「更多菜单 → 更改实例」的接收实例面板 -->
+        <ChangeInstanceDialog
+            v-model="itemInstanceVisible"
+            :instance-id="instanceId"
+            :title="$t('article.changeInstanceTitle')"
+            :tip="$t('article.changeInstanceTip', { name: itemInstanceName || '—' })"
+            @pick="doChangeItemInstance"
+        />
     </div>
 </template>
 
 <script>
 import fetchWithAuth from '@/utils/fetchWithAuth';
 import DashboardTabs from '@/components/DashboardTabs.vue';
+import InstanceSwitchDialog from '@/components/InstanceSwitchDialog.vue';
+import ChangeInstanceDialog from '@/components/ChangeInstanceDialog.vue';
+import { ensureInstanceUnlocked, revokeInstanceUnlock } from '@/utils/instanceSwitch';
 import axios from '@/utils/axios';
 import { Bar, Doughnut, Line, Radar } from 'vue-chartjs';
 import {
@@ -721,12 +755,19 @@ const emptyLegendOpts = () => ({ places: [], subjects: [], related: [], tags: []
 
 export default {
     name: 'RegManagePage',
-    components: { Bar, Doughnut, Line, Radar, DashboardTabs },
+    components: { Bar, Doughnut, Line, Radar, DashboardTabs, InstanceSwitchDialog, ChangeInstanceDialog },
     data() {
         return {
             tab: 'stats',
             /** v1.4.1：顶部栏的实例下拉用（序号徽标） */
             instances: [],
+            /** v1.4.2：切换实例弹窗 */
+            showInstanceDialog: false,
+            /** v1.4.2（需求）：条目「更改实例」面板 */
+            itemInstanceVisible: false,
+            itemInstanceBusy: false,
+            itemInstanceId: '',
+            itemInstanceName: '',
             loading: false,
             trackers: [],
             /* 总范围：类型（默认流水，不再有「全部」）+ 条目（空 = 全部条目） */
@@ -1503,7 +1544,34 @@ export default {
         },
         openInstanceFromPageSwitch(closeFn) {
             if (typeof closeFn === 'function') closeFn();
-            this.openInstanceManagement();
+            /*
+             * v1.4.2（需求）：这里原来直接跳到「实例管理」页，
+             * 与记事 / 待办 / 文章管理页的「切换实例」不是一回事。
+             * 改成跟记事管理页完全一致：先弹「选择接收实例」弹窗，选中即切换。
+             */
+            this.showInstanceDialog = true;
+        },
+        /**
+         * v1.4.2：切换实例 —— 切换密码守卫 → 作废旧通行证 → 写 localStorage → 整页重载。
+         * 与记事管理页 / 我的发布同一套流程，保证切换后的数据口径一致。
+         */
+        async switchInstanceTo(id) {
+            const next = id == null ? '' : String(id);
+            if (next === String(this.instanceId || '')) {
+                this.showInstanceDialog = false;
+                return;
+            }
+            const ok = await ensureInstanceUnlocked(next);
+            if (!ok) return;
+            await revokeInstanceUnlock(this.instanceId);
+            try {
+                localStorage.setItem('gohub_instance_id', next);
+            } catch (e) {
+                /* 隐私模式忽略 */
+            }
+            this.showInstanceDialog = false;
+            this.$message.success(this.$t('instancePicker.switchSuccess'));
+            setTimeout(() => window.location.reload(), 600);
         },
         async openInstanceManagement() {
             const win = window.open('about:blank', '_blank');
@@ -1776,6 +1844,44 @@ export default {
             this.mergeTarget = { id: t.id, name: t.name || '' };
             this.mergeSources = [];
             this.itemMergeVisible = true;
+        },
+        /* ── v1.4.2（需求）：条目「更多菜单」 ───────────────────────── */
+        onItemCommand(cmd, t) {
+            if (!t) return;
+            if (cmd === 'merge') return this.openItemMerge(t);
+            if (cmd === 'delete') return this.removeItem(t);
+            if (cmd === 'instance') {
+                this.itemInstanceId = String(t.id || '');
+                this.itemInstanceName = String(t.name || '');
+                this.itemInstanceBusy = false;
+                this.itemInstanceVisible = true;
+            }
+        },
+        async doChangeItemInstance(toInstanceId) {
+            const id = this.itemInstanceId;
+            const to = String(toInstanceId ?? '');
+            if (!id || !to || to === this.instanceId) {
+                this.itemInstanceVisible = false;
+                return;
+            }
+            this.itemInstanceBusy = true;
+            try {
+                const res = await fetchWithAuth(`/api/reg/trackers/${encodeURIComponent(id)}/change-instance`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ instanceId: this.instanceId, toInstanceId: to }),
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok || data.success === false) throw new Error(data.message || this.$t('common.failed'));
+                this.itemInstanceVisible = false;
+                this.$message.success(this.$t('instancePicker.moved', { n: Number(data.entries) || 0 }));
+                await this.loadTrackers();
+                this.loadStats();
+            } catch (e) {
+                this.$message.error(e.message || this.$t('common.failed'));
+            } finally {
+                this.itemInstanceBusy = false;
+            }
         },
         async doMerge() {
             if (!this.mergeSources.length) {
@@ -2458,6 +2564,21 @@ export default {
 .reg-tracker-actions .reg-act:disabled {
     opacity: 0.4;
     cursor: not-allowed;
+}
+
+/* v1.4.2（需求）：条目「更多菜单」—— 外层 el-dropdown 不能撑高，图标与 reg-act 同尺寸 */
+.reg-item-more {
+    display: inline-flex;
+    vertical-align: middle;
+}
+.reg-item-more :deep(.el-tooltip__trigger) {
+    display: inline-flex;
+}
+.reg-dd-icon {
+    width: 12px;
+    margin-right: 6px;
+    font-size: 11px;
+    opacity: 0.7;
 }
 
 .reg-item-form {

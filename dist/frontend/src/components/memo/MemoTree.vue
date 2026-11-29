@@ -86,7 +86,7 @@
                 :allow-drag="allowDrag"
                 :allow-drop="allowDrop"
                 :empty-text="$t('memo.empty')"
-                @node-click="onNodeClick"
+                @node-click="onTreeRowClick"
                 @node-drop="onNodeDrop"
                 @node-expand="onExpand"
                 @node-collapse="onCollapse"
@@ -101,7 +101,7 @@
                         @pointerup="onNodePressEnd"
                         @pointercancel="onNodePressEnd"
                     >
-                        <span class="mt-node-main" @click.stop="onNodeClick(data)">
+                        <span class="mt-node-main" @click.stop="onNodeClick(data, $event)">
                             <font-awesome-icon :icon="iconOf(data)" class="mt-node-icon" />
                             <span class="mt-name" :title="data.title">{{ data.title || $t('memo.untitled') }}</span>
                         </span>
@@ -113,6 +113,9 @@
                             type="button"
                             class="mt-node-act"
                             :title="node.expanded ? $t('memo.collapseChildren') : $t('memo.expandChildren')"
+                            @pointerdown.stop
+                            @mousedown.stop
+                            @touchstart.stop
                             @click.stop="toggleSubtree(data, node)"
                         >
                             <font-awesome-icon :icon="node.expanded ? 'angles-up' : 'angles-down'" />
@@ -123,9 +126,12 @@
                             :class="{ 'is-leaf': !hasChildren(data) }"
                             popper-class="mt-more-popper"
                             @command="(cmd) => onCommand(cmd, data)"
+                            @pointerdown.stop
+                            @mousedown.stop
+                            @touchstart.stop
                             @click.stop
                         >
-                            <button type="button" class="mt-more-btn">
+                            <button type="button" class="mt-more-btn" @click.stop>
                                 <font-awesome-icon icon="ellipsis-v" />
                             </button>
                             <template #dropdown>
@@ -151,6 +157,10 @@
                                     </el-dropdown-item>
                                     <el-dropdown-item command="promote" :disabled="data.isSystem || !data.parentId">
                                         {{ $t('memo.promoteNode') }}
+                                    </el-dropdown-item>
+                                    <!-- v1.4.2（需求）：节点（含下级）整体搬到另一个实例 -->
+                                    <el-dropdown-item command="changeInstance" :disabled="data.isSystem">
+                                        {{ $t('article.changeInstance') }}
                                     </el-dropdown-item>
                                     <el-dropdown-item command="delete" divided :disabled="data.isSystem">
                                         {{ $t('memo.deleteNode') }}
@@ -322,14 +332,24 @@
                 </button>
             </div>
         </teleport>
+
+        <!-- v1.4.2（需求）：节点「更改实例」的接收实例面板 -->
+        <ChangeInstanceDialog
+            v-model="changeInstanceVisible"
+            :instance-id="instanceId"
+            :title="$t('article.changeInstanceTitle')"
+            :tip="$t('article.changeInstanceTip', { name: changeInstanceName || '—' })"
+            @pick="doChangeInstance"
+        />
     </div>
 </template>
 
 <script>
 import { ElMessage, ElMessageBox } from 'element-plus';
+import ChangeInstanceDialog from '@/components/ChangeInstanceDialog.vue';
 import {
     fetchTree, fetchNodeSettings, saveNodeSettings as apiSaveNodeSettings,
-    renameNode, moveNode, reorderNodes, promoteNode, trashNote,
+    renameNode, moveNode, reorderNodes, promoteNode, trashNote, changeNoteInstance,
 } from '@/utils/memoApi';
 import {
     DOC_TYPES, ICON_CHOICES, DEFAULT_NODE_SETTINGS, normalizeNodeSettings, iconForNode,
@@ -337,6 +357,7 @@ import {
 
 export default {
     name: 'MemoTree',
+    components: { ChangeInstanceDialog },
     props: {
         /** 当前选中的节点 id；'__trash' 表示回收站 */
         active: { type: String, default: '' },
@@ -679,7 +700,22 @@ export default {
          * v1.4.1.1（需求）：节点设置里开了「点击目录节点展开子级」后，
          * 点有子级的目录只展开 / 收起一级，不再跳去打开这篇记事。
          */
-        onNodeClick(data) {
+        /*
+         * v1.4.2（需求）：「更多菜单」按钮在移动端点击时连带把节点折叠了。
+         * el-tree 的 node-click 是绑在整行上的，行内小按钮的 click 偶尔仍会冒上来；
+         * 这里统一从事件目标判断 —— 命中「更多菜单 / 展开子级」就直接返回，
+         * 让这两个按钮只做自己的事（折叠 / 弹菜单）。
+         */
+        onTreeRowClick(data, node, event) {
+            if (this.isRowAction(event)) return;
+            this.onNodeClick(data, event);
+        },
+        isRowAction(event) {
+            const t = event && event.target;
+            return !!(t && t.closest && t.closest('.mt-node-more, .mt-more-btn, .mt-node-act'));
+        },
+        onNodeClick(data, event) {
+            if (this.isRowAction(event)) return;
             /*
              * v1.4.1.13：长按弹出的菜单吃掉随后那一次 click，避免又跳去打开记事。
              * 用时间戳而不是布尔标记 —— 安卓长按常常不补发 click，布尔标记会一直挂着，
@@ -911,7 +947,27 @@ export default {
             if (cmd === 'move') return this.openMove(data);
             if (cmd === 'promote') return this.doPromote(data);
             if (cmd === 'view') return this.$emit('view-node', { id: data.id, title: data.title || '' });
+            /* v1.4.2（需求）：节点（含下级）整体更改实例 */
+            if (cmd === 'changeInstance') {
+                this.changeInstanceId = String(data.id);
+                this.changeInstanceName = String(data.title || '');
+                this.changeInstanceVisible = true;
+                return;
+            }
             if (cmd === 'delete') return this.doDelete(data);
+        },
+        /** v1.4.2（需求）：把节点连同子孙搬到另一个实例 —— 搬完树里就没有它了 */
+        async doChangeInstance(toInstanceId) {
+            const id = String(this.changeInstanceId || '');
+            if (!id) return;
+            try {
+                await changeNoteInstance(id, toInstanceId, true);
+                await this.reload();
+                this.$emit('changed');
+                ElMessage.success(this.$t('article.changeInstanceDone'));
+            } catch (e) {
+                ElMessage.error(e?.message || this.$t('memo.saveFail'));
+            }
         },
         async doRename(node) {
             let value = '';
@@ -1318,6 +1374,9 @@ export default {
     /*
      * v1.4.1.16（需求）：手机上的「更多菜单」按钮只有 20×14，手指很难精准落点。
      * 用伪元素把可点区域向外扩 6px（不改布局、不撑行高），点偏一点也能命中。
+     * v1.4.2（需求）：只向右 / 上下扩，左侧不再向左扩 ——
+     * 左边紧挨着「展开 / 收起子级」按钮，向左扩出来的 6px 会盖住它，
+     * 于是点「更多菜单」时连带触发了折叠。
      */
     .mt-more-btn {
         position: relative;
@@ -1325,7 +1384,7 @@ export default {
     .mt-more-btn::before {
         content: '';
         position: absolute;
-        left: -6px;
+        left: 0;
         right: -6px;
         top: -7px;
         bottom: -7px;

@@ -211,7 +211,16 @@
         <div v-if="list.length && hasMore" class="alp-more">
             <el-button size="small" :loading="loading" @click="loadMore">{{ $t('notes.loadMore') }}</el-button>
         </div>
-        <div v-else-if="list.length" class="alp-end">{{ $t('article.endOfList') }}</div>
+        <!--
+            v1.4.2（需求）：待办列表的结尾不再说「已经到底了」，
+            改成「已完成 x 项 / 未完成 x 项」——整份筛选结果的统计，不只是当前页。
+        -->
+        <div v-else-if="list.length" class="alp-end">
+            <template v-if="type === 'todo' && !trashMode">
+                {{ $t('article.todoStat', { done: doneCount, undone: undoneCount }) }}
+            </template>
+            <template v-else>{{ $t('article.endOfList') }}</template>
+        </div>
     </div>
 </template>
 
@@ -242,12 +251,17 @@ export default {
          * 列表项本身点一下就是进编辑，发布页里再挂两个按钮只是挤地方。
          */
         hideActions: { type: Boolean, default: false },
+        /** v1.4.2（需求）：连子分类的条目一起加载（移动端「含子类」勾选框） */
+        deep: { type: Boolean, default: false },
     },
     emits: ['edit', 'create', 'changed', 'loaded'],
     data() {
         return {
             list: [],
             total: 0,
+            /** v1.4.2：整份筛选结果里已完成 / 未完成的待办条数（后端聚合） */
+            doneCount: 0,
+            undoneCount: 0,
             page: 1,
             pageSize: 30,
             loading: false,
@@ -271,6 +285,9 @@ export default {
     },
     watch: {
         folderId() {
+            this.reload();
+        },
+        deep() {
             this.reload();
         },
         searchText(v) {
@@ -378,6 +395,7 @@ export default {
                 const params = {
                     type: this.type,
                     folderId: this.folderId,
+                    deep: this.deep ? '1' : '',
                     status: this.trashMode ? 'deleted' : this.status,
                     search: this.search,
                     sort: this.sort,
@@ -388,6 +406,8 @@ export default {
                 const rows = Array.isArray(r?.list) ? r.list : [];
                 this.list = reset ? rows : this.list.concat(rows);
                 this.total = Number(r?.total) || 0;
+                this.doneCount = Number(r?.doneCount) || 0;
+                this.undoneCount = Number(r?.undoneCount) || 0;
                 this.hasMore = !!r?.hasMore;
                 this.$emit('loaded', { total: this.total });
             } catch (e) {

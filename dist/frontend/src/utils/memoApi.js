@@ -125,6 +125,19 @@ export async function moveNode(id, { parentId = '', sort } = {}) {
   return unwrap(res);
 }
 
+/**
+ * v1.4.2（需求）：更改实例 —— 把笔记 / 瞬间整体搬到另一个实例。
+ * deep 默认 true：记事节点连子孙一起搬；瞬间传 false 只搬自己。
+ */
+export async function changeNoteInstance(id, toInstanceId, deep = true) {
+  const res = await axios.post(`/api/memo/${encodeURIComponent(id)}/change-instance`, {
+    toInstanceId: String(toInstanceId ?? ''),
+    deep: !!deep,
+    instanceId: inst(),
+  });
+  return unwrap(res);
+}
+
 /** 同级重排（拖拽落位后提交该层级的新顺序） */
 export async function reorderNodes(parentId, ids) {
   const res = await axios.post('/api/memo/reorder', { parentId, ids, instanceId: inst() });

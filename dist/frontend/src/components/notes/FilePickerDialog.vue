@@ -38,6 +38,21 @@
             >
                 <font-awesome-icon icon="folder-open" />{{ $t('notes.pickSourceMount') }}
             </button>
+            <!--
+                v1.4.2（需求）：数据源按钮后面补一个「本地上传」。
+                它不是数据源（没有选中态）：点一下打开本地文件选择，选完弹「上传到图床」面板，
+                确认后上传，传完自动切回「图床文件」并把新文件刷出来，接着勾选即可。
+                移动端只留图标（文字用 span 包住，窄屏隐藏）。
+            -->
+            <button
+                type="button"
+                class="np-source-btn np-source-upload"
+                :title="$t('notes.pickSourceUpload')"
+                @click="openLocalPick"
+            >
+                <font-awesome-icon icon="upload" /><span class="np-source-label">{{ $t('notes.pickSourceUpload') }}</span>
+            </button>
+            <input ref="localInput" type="file" multiple hidden @change="onLocalFiles" />
 
             <!--
                 v1.2.1（需求）：数据源右侧补一个排序按钮，下拉结构与图床管理页的排序一致
@@ -413,7 +428,7 @@ import { CHANNEL_TYPES } from '@/components/config/channel-schema';
 import { fetchStorageChannels } from '@/utils/storageChannels';
 import FilterDialog from '@/components/dashboard/FilterDialog.vue';
 import UploadTargetDialog from '@/components/upload/UploadTargetDialog.vue';
-import { defaultUploadFolder } from '@/utils/uploadTarget';
+import { defaultUploadFolder, uploadOne } from '@/utils/uploadTarget';
 import { bindDialogLayers } from '@/utils/layerStack';
 
 /**
@@ -493,7 +508,13 @@ export default {
          * 面板目前只服务内容发布，所以默认就是 Attachment（文件详情显示「附件上传」）；
          * 以后别处复用时显式传别的值即可。
          */
-        uploadSource: { type: String, default: 'Attachment' }
+        uploadSource: { type: String, default: 'Attachment' },
+        /**
+         * v1.4.2（需求）：「本地上传 / 上传到图床」的默认目录前缀按页面类型区分。
+         * 取值与 utils/uploadTarget 的 FOLDER_PREFIX 一致：memo / todo / article / moment / register…
+         * 不传时维持原来的 moment（发布瞬间那一套老行为不变）。
+         */
+        uploadKind: { type: String, default: 'moment' }
     },
     emits: ['update:modelValue', 'confirm'],
     data() {
@@ -547,6 +568,8 @@ export default {
             mountVisible: 60,
             /* ── 上传到图床 ── */
             uploadTargetVisible: false,
+            /** v1.4.2：本地上传选中的 File 对象（与「挂载文件」的 picked 不是一套） */
+            localFiles: [],
             uploading: false,
             uploadPrefill: { channelId: '', instanceId: '', uploadFolder: '' }
         };
@@ -813,6 +836,8 @@ export default {
             this.picked = [];
             this.closePreview();
             this.uploadTargetVisible = false;
+            /* v1.4.2：本地上传的待传清单也要清掉，否则下次确认面板会传上一轮的文件 */
+            this.localFiles = [];
         },
 
         /* ── 数据源切换 ─────────────────────────────────────────── */
@@ -1097,17 +1122,84 @@ export default {
 
         /* ── 挂载文件 → 上传到图床 ──────────────────────────────── */
         openUploadTarget() {
-            if (!this.picked.length) return;
+            if (!this.picked.length && !this.localFiles.length) return;
             // 归属实例默认当前实例（需求：当前页面处于什么实例就定位到什么实例）
             this.uploadPrefill = {
                 channelId: '',
                 instanceId: this.instanceId || '',
-                // v1.1.4：默认目录改成 /notes/瞬间/{年}/{月}（与发布瞬间的本地上传同一口径）
-                uploadFolder: defaultUploadFolder('moment')
+                /*
+                 * v1.1.4：默认目录改成 /notes/瞬间/{年}/{月}（与发布瞬间的本地上传同一口径）
+                 * v1.4.2：改成按调用方的页面类型给（记事 / 待办 / 文章…），
+                 *         uploadKind 没传时仍然是 moment，不影响瞬间页。
+                 */
+                uploadFolder: defaultUploadFolder(this.uploadKind)
             };
             this.uploadTargetVisible = true;
         },
+
+        /* ── v1.4.2：本地上传（选文件 → 上传到图床 → 回到图床文件列表） ── */
+        openLocalPick() {
+            const el = this.$refs.localInput;
+            if (!el) return;
+            el.value = '';
+            el.click();
+        },
+        onLocalFiles(event) {
+            const files = Array.from(event?.target?.files || []);
+            if (event?.target) event.target.value = '';
+            if (!files.length) return;
+            this.localFiles = files;
+            /* 复用同一个「上传到图床」面板：渠道 / 实例 / 目录都还能改 */
+            this.openUploadTarget();
+        },
+        /**
+         * 本地文件上传。
+         *
+         * 与挂载文件那条链路的区别：挂载是后端去读本机目录（/api/localfiles/upload），
+         * 本地文件是浏览器把字节流 POST 给 /upload（与编辑器拖拽上传同一条）。
+         * 传完自动切到「图床文件」并重取列表，新文件按时间倒序排在最前，用户接着勾选。
+         */
+        async doLocalUpload(payload) {
+            const files = this.localFiles.slice();
+            if (!files.length) return;
+            this.uploading = true;
+            const ok = [];
+            try {
+                for (const f of files) {
+                    try {
+                        const hit = await uploadOne(
+                            f,
+                            {
+                                channelId: payload?.channelId || '',
+                                instanceId: payload?.instanceId || this.instanceId || '',
+                                uploadFolder: payload?.uploadFolder || defaultUploadFolder(this.uploadKind)
+                            },
+                            { source: this.uploadSource }
+                        );
+                        if (hit?.id) ok.push(hit);
+                    } catch (e) {
+                        this.$message.error(`${f.name}：${e?.message || this.$t('notes.pickUploadNone')}`);
+                    }
+                }
+                if (!ok.length) throw new Error(this.$t('notes.pickUploadNone'));
+                this.uploadTargetVisible = false;
+                this.localFiles = [];
+                this.$message.success(this.$t('notes.pickUploadDone', { n: ok.length }));
+                /*
+                 * 回到「图床文件」并重取：刚上传的排在最前，用户可以直接勾选。
+                 * 这里用 switchSource 而不是直接改 source —— 它负责清缓存 / 重新拉第一页。
+                 */
+                if (this.source !== 'bed') this.switchSource('bed');
+                else this.reload();
+            } catch (e) {
+                this.$message.error(e?.message || this.$t('notes.pickUploadNone'));
+            } finally {
+                this.uploading = false;
+            }
+        },
         async doUpload(payload) {
+            /* v1.4.2：本地上传走另一条链路（浏览器直传 /upload），挂载文件仍走后端读目录 */
+            if (this.localFiles.length) return this.doLocalUpload(payload);
             if (!this.picked.length) return;
             this.uploading = true;
             try {
@@ -1527,6 +1619,23 @@ export default {
     background: var(--el-color-primary-light-9, rgba(64, 158, 255, 0.1));
     color: var(--el-color-primary);
     font-weight: 600;
+}
+/*
+ * v1.4.2：「本地上传」是个动作不是数据源，颜色跟数据源按钮区分开
+ * （悬停才上主色），否则三个按钮并排看不出哪个是当前所在的数据源。
+ */
+.np-source-upload {
+    border-style: dashed;
+}
+.np-source-upload:hover {
+    border-color: var(--el-color-primary);
+    color: var(--el-color-primary);
+}
+/* 移动端只留一个上传图标 */
+@media (max-width: 768px) {
+    .np-source-upload .np-source-label {
+        display: none;
+    }
 }
 
 /*

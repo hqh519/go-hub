@@ -10,6 +10,7 @@ import {
 } from '../common/locations';
 import { MARKER_TYPE_REGISTER, findOrCreateMarker } from '../common/markers';
 import { fileUrlOf, mediaKindOfMime } from '../notes/notes.util';
+import { appLog } from '../common/app-log';
 
 /**
  * v1.3.5.3 登记功能（P0 + P1）
@@ -630,6 +631,33 @@ export class RegService {
     if (count > 0) return { error: `条目「${existed.name}」下还有 ${count} 条登记，不能删除（可先合并到其它条目）` as string };
     await prisma.regTracker.delete({ where: { id: existed.id } });
     return { id: existed.id };
+  }
+
+  /**
+   * v1.4.2（需求）：条目「更改实例」—— 把该条目及其名下所有登记数据整体搬到另一个实例。
+   * 条目名在「同账户 + 实例」内唯一，目标实例已有同名条目时拒绝并提示改名 / 合并，
+   * 否则会撞唯一键（owner + instanceId + name）。
+   */
+  async changeTrackerInstance(id: string, owner: string, fromInstanceId: string, toInstanceId: string) {
+    const from = String(fromInstanceId || '');
+    const to = String(toInstanceId ?? '');
+    if (to === from) return { error: '已经是当前实例' as string };
+    const existed = await prisma.regTracker.findFirst({
+      where: { id: String(id || ''), owner, instanceId: from },
+      select: { id: true, name: true },
+    });
+    if (!existed) return { error: '条目不存在或无权修改' as string };
+    const dup = await prisma.regTracker.findFirst({
+      where: { owner, instanceId: to, name: existed.name },
+      select: { id: true },
+    });
+    if (dup) return { error: `目标实例已有同名条目「${existed.name}」，请先改名或合并后再移动` as string };
+    const [, entries] = await prisma.$transaction([
+      prisma.regTracker.update({ where: { id: existed.id }, data: { instanceId: to } }),
+      prisma.regEntry.updateMany({ where: { trackerId: existed.id, owner }, data: { instanceId: to } }),
+    ]);
+    appLog.info('reg', `条目「${existed.name}」更改实例：${from || '默认'} → ${to || '默认'}（登记 ${entries.count} 条）`);
+    return { ok: true, entries: entries.count, instanceId: to };
   }
 
   /* ── 记录 ───────────────────────────────────────────────── */

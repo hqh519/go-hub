@@ -695,7 +695,8 @@
             </div>
             <div v-if="expiryForm.mode === 'datetime'" class="expiry-row">
                 <!-- v3.0.0：移动端截止时间选择改为居中弹层（面板固定居中、不被输入框裁切），桌面端保持现状 -->
-                <el-date-picker
+                <!-- v1.4.2：换成增强版时间选择器（面板底部可「此刻 + N 单位」快速算时间） -->
+                <QuickDateTimePicker
                     v-model="expiryForm.at"
                     type="datetime"
                     :placeholder="$t('fileDetail.expiryDatetime')"

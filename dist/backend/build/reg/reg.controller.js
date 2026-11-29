@@ -65,6 +65,14 @@ let RegController = class RegController {
         }
         return { success: true, ...r };
     }
+    async changeTrackerInstance(req, id, body) {
+        const { viewer } = this.ctx(req);
+        const r = await this.reg.changeTrackerInstance(id, viewer, String(body?.instanceId ?? ''), String(body?.toInstanceId ?? ''));
+        if ('error' in r && r.error) {
+            throw new common_1.HttpException({ success: false, message: r.error }, common_1.HttpStatus.BAD_REQUEST);
+        }
+        return { success: true, ...r };
+    }
     async entries(req, q) {
         const { viewer } = this.ctx(req);
         return this.reg.listEntries({
@@ -255,6 +263,15 @@ __decorate([
     __metadata("design:paramtypes", [Object, String]),
     __metadata("design:returntype", Promise)
 ], RegController.prototype, "removeTracker", null);
+__decorate([
+    (0, common_1.Post)('trackers/:id/change-instance'),
+    __param(0, (0, common_1.Req)()),
+    __param(1, (0, common_1.Param)('id')),
+    __param(2, (0, common_1.Body)()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [Object, String, Object]),
+    __metadata("design:returntype", Promise)
+], RegController.prototype, "changeTrackerInstance", null);
 __decorate([
     (0, common_1.Get)('entries'),
     __param(0, (0, common_1.Req)()),

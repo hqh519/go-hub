@@ -79,6 +79,22 @@ export class RegController {
     return { success: true, ...(r as any) };
   }
 
+  /** v1.4.2（需求）：条目「更改实例」—— 连同名下全部登记数据一起搬 */
+  @Post('trackers/:id/change-instance')
+  async changeTrackerInstance(@Req() req: Request, @Param('id') id: string, @Body() body: Record<string, unknown>) {
+    const { viewer } = this.ctx(req);
+    const r = await this.reg.changeTrackerInstance(
+      id,
+      viewer,
+      String((body as any)?.instanceId ?? ''),
+      String((body as any)?.toInstanceId ?? ''),
+    );
+    if ('error' in r && r.error) {
+      throw new HttpException({ success: false, message: r.error }, HttpStatus.BAD_REQUEST);
+    }
+    return { success: true, ...(r as any) };
+  }
+
   /* ── 记录 ── */
   @Get('entries')
   async entries(@Req() req: Request, @Query() q: Record<string, string>) {

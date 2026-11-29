@@ -77,6 +77,12 @@ let ArticleController = class ArticleController {
         const data = await this.article.reorderFolders(viewer, String(body.instanceId ?? ''), body.type, String(body.parentId ?? ''), body.ids);
         return { success: true, data };
     }
+    async changeFolderInstance(req, id, body) {
+        const { viewer } = this.ctx(req);
+        const r = await this.article.changeFolderInstance(viewer, String(body.instanceId ?? ''), id, body.toInstanceId);
+        this.unwrap(r);
+        return { success: true, data: r };
+    }
     async list(req, q) {
         const { viewer } = this.ctx(req);
         const data = await this.article.listArticles({
@@ -217,6 +223,15 @@ __decorate([
     __metadata("design:paramtypes", [Object, Object]),
     __metadata("design:returntype", Promise)
 ], ArticleController.prototype, "reorderFolders", null);
+__decorate([
+    (0, common_1.Post)('folders/:id/change-instance'),
+    __param(0, (0, common_1.Req)()),
+    __param(1, (0, common_1.Param)('id')),
+    __param(2, (0, common_1.Body)()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [Object, String, Object]),
+    __metadata("design:returntype", Promise)
+], ArticleController.prototype, "changeFolderInstance", null);
 __decorate([
     (0, common_1.Get)('list'),
     __param(0, (0, common_1.Req)()),

@@ -388,6 +388,24 @@ export class MemoController {
     return { success: true, data: r };
   }
 
+  /**
+   * v1.4.2（需求）：更改实例 —— 瞬间 / 记事节点整体换实例。
+   * `deep` 默认 true（记事节点连子孙一起搬），瞬间只搬自己。
+   */
+  @Post(':id/change-instance')
+  async changeInstance(@Req() req: Request, @Param('id') id: string, @Body() body: Record<string, unknown>) {
+    const { viewer } = this.ctx(req);
+    const r = await this.memo.changeNoteInstance(
+      viewer,
+      String(body.instanceId ?? ''),
+      id,
+      body.toInstanceId,
+      body.deep === undefined ? true : !!body.deep,
+    );
+    if ('error' in r && r.error) this.fail(String(r.error));
+    return { success: true, data: r };
+  }
+
   @Delete(':id')
   async trash(@Req() req: Request, @Param('id') id: string, @Query('instanceId') instanceId?: string) {
     const { viewer } = this.ctx(req);

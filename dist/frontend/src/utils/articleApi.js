@@ -76,6 +76,19 @@ export async function reorderFolders(payload) {
   return unwrap(res);
 }
 
+/**
+ * v1.4.2（需求）：分类「更改实例」—— 连同子分类与其中的文章 / 待办整体搬到另一个实例。
+ * @param {string} id 要搬的分类 id
+ * @param {string} toInstanceId 接收实例 id（空串 = 默认实例）
+ */
+export async function changeFolderInstance(id, toInstanceId) {
+  const res = await axios.post(`/api/article/folders/${encodeURIComponent(id)}/change-instance`, {
+    instanceId: inst(),
+    toInstanceId: String(toInstanceId ?? ''),
+  });
+  return unwrap(res);
+}
+
 /* ── 文章 ───────────────────────────────────────────────── */
 
 export async function fetchArticles(params = {}) {

@@ -111,7 +111,8 @@
                                     <el-option value="30d" :label="$t('folderProps.publicExpire30d')" />
                                     <el-option value="custom" :label="$t('folderProps.publicExpireCustom')" />
                                 </el-select>
-                                <el-date-picker
+                                <!-- v1.4.2：换成增强版时间选择器（面板底部可「此刻 + N 单位」快速算时间） -->
+                                <QuickDateTimePicker
                                     v-if="expireMode === 'custom'"
                                     v-model="expireAt"
                                     type="datetime"

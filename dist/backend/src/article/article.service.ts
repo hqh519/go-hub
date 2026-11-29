@@ -267,6 +267,40 @@ export class ArticleService {
     return { ok: true };
   }
 
+  /**
+   * v1.4.2（需求）：分类「更改实例」——把该分类连同全部子分类、
+   * 以及它们下面的文章 / 待办，整体搬到同账号的另一个实例。
+   *
+   * 几个必须处理的点：
+   *   · 只搬「源头这一份」，子孙靠 collectFolderIds 一次性收齐；
+   *   · 搬过去后原分类的 parentId 变成旧实例里的节点 → 置空，落到新实例根级；
+   *   · 文章跟着分类走（folderId 命中即搬），未分类的文章不受影响；
+   *   · 目标实例里已存在同名分类不算冲突（分类名可以重复），直接放行。
+   */
+  async changeFolderInstance(viewer: string, instanceId: string, id: string, toInstanceIdRaw: unknown) {
+    const from = String(instanceId || '');
+    const to = String(toInstanceIdRaw ?? '');
+    if (to === from) return { error: '已经是当前实例' as string };
+    const row = await prisma.articleFolder.findFirst({
+      where: { id, author: viewer, instanceId: from },
+      select: { id: true, name: true, type: true, parentId: true },
+    });
+    if (!row) return { error: '分类不存在' as string };
+    const type = normalizeArticleType(row.type);
+    const ids = await this.collectFolderIds(viewer, from, type, id);
+    const [folders, articles] = await prisma.$transaction([
+      prisma.articleFolder.updateMany({ where: { id: { in: ids }, author: viewer, instanceId: from }, data: { instanceId: to } }),
+      prisma.article.updateMany({
+        where: { author: viewer, instanceId: from, type, folderId: { in: ids } },
+        data: { instanceId: to },
+      }),
+    ]);
+    // 根节点置空父级：新实例里没有旧实例的那个上级
+    await prisma.articleFolder.update({ where: { id }, data: { parentId: '' } });
+    appLog.info('article', `分类「${row.name}」更改实例：${from || '默认'} → ${to || '默认'}（分类 ${folders.count} / 内容 ${articles.count}）`);
+    return { ok: true, folders: folders.count, articles: articles.count, instanceId: to };
+  }
+
   // ==========================================================
   //  文章列表 / 详情
   // ==========================================================
@@ -341,7 +375,7 @@ export class ArticleService {
           ? [{ title: 'asc' as const }]
           : [{ updatedAt: 'desc' as const }];
 
-    const [total, rows] = await Promise.all([
+    const [total, rows, doneRows] = await Promise.all([
       prisma.article.count({ where: where as never }),
       prisma.article.findMany({
         where: where as never,
@@ -350,7 +384,26 @@ export class ArticleService {
         take: pageSize,
         select: this.LIST_SELECT as never,
       }),
+      /*
+       * v1.4.2（需求）：待办列表结尾显示「已完成 x 项 / 未完成 x 项」。
+       * 统计的是**整份筛选结果**，不是当前这一页，所以不能在前端数 list；
+       * 只对待办类型多跑一条聚合，文章列表不受影响。
+       */
+      type === 'todo'
+        ? prisma.article.groupBy({
+            by: ['done'],
+            where: where as never,
+            _count: { _all: true },
+          })
+        : Promise.resolve([] as Array<{ done: boolean; _count: { _all: number } }>),
     ]);
+    let doneCount = 0;
+    let undoneCount = 0;
+    for (const g of doneRows as Array<{ done: boolean; _count?: { _all?: number } }>) {
+      const n = Number(g?._count?._all || 0);
+      if (g.done) doneCount += n;
+      else undoneCount += n;
+    }
 
     const ids = (rows as Array<{ id: string }>).map((r) => String(r.id));
     const [tagLinks, folders, covers] = await Promise.all([
@@ -424,7 +477,7 @@ export class ArticleService {
       };
     });
 
-    return { type, list, total, page, pageSize, hasMore: page * pageSize < total };
+    return { type, list, total, doneCount, undoneCount, page, pageSize, hasMore: page * pageSize < total };
   }
 
   async getArticle(viewer: string, instanceId: string, id: string) {

@@ -266,6 +266,13 @@ let MemoController = class MemoController {
             this.fail(String(r.error));
         return { success: true, data: r };
     }
+    async changeInstance(req, id, body) {
+        const { viewer } = this.ctx(req);
+        const r = await this.memo.changeNoteInstance(viewer, String(body.instanceId ?? ''), id, body.toInstanceId, body.deep === undefined ? true : !!body.deep);
+        if ('error' in r && r.error)
+            this.fail(String(r.error));
+        return { success: true, data: r };
+    }
     async trash(req, id, instanceId) {
         const { viewer } = this.ctx(req);
         const r = await this.memo.trashTree(viewer, instanceId || '', id);
@@ -539,6 +546,15 @@ __decorate([
     __metadata("design:paramtypes", [Object, String, Object]),
     __metadata("design:returntype", Promise)
 ], MemoController.prototype, "move", null);
+__decorate([
+    (0, common_1.Post)(':id/change-instance'),
+    __param(0, (0, common_1.Req)()),
+    __param(1, (0, common_1.Param)('id')),
+    __param(2, (0, common_1.Body)()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [Object, String, Object]),
+    __metadata("design:returntype", Promise)
+], MemoController.prototype, "changeInstance", null);
 __decorate([
     (0, common_1.Delete)(':id'),
     __param(0, (0, common_1.Req)()),

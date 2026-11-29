@@ -19,14 +19,56 @@
         :style="instanceBadgeStyle"
     >
         <div class="tp-topbar">
-            <DashboardTabs active-tab="todo" />
+            <DashboardTabs active-tab="todo">
+                <!-- v1.4.2（需求）：页面切换下拉尾部加「切换实例」，与记事管理页完全一致 -->
+                <template #extra-item="{ close }">
+                    <div class="page-option-sep" aria-hidden="true"></div>
+                    <button
+                        type="button"
+                        class="page-option admin-page-instance-option"
+                        @click.stop="openInstanceFromPageSwitch(close)"
+                    >
+                        <span v-if="instanceSeq > 0" class="admin-page-instance-seq">{{ instanceSeq }}</span>
+                        <font-awesome-icon v-else icon="server" class="admin-page-instance-icon" />
+                        <span class="admin-page-instance-text">{{ $t('instancePicker.title') }}</span>
+                    </button>
+                </template>
+            </DashboardTabs>
             <div class="tp-topbar-right">
                 <button type="button" class="tp-publish-btn" @click="createTodo">
                     <font-awesome-icon icon="plus" class="tp-publish-icon" />
                     <span class="tp-publish-text">{{ $t('article.newTodo') }}</span>
                 </button>
-                <button v-if="isMobile && selectedId" type="button" class="tp-icon-btn" :title="$t('common.back')" @click="backToList">
-                    <font-awesome-icon icon="chevron-left" />
+                <!--
+                    v1.4.2（需求）：移动端的「返回列表」不只是回到列表栏 —— 改成跟记事管理页一样，
+                    从左侧滑出待办列表栏（宽 92%、高 100%），图标换成「打开节点抽屉」那枚目录树图标。
+                -->
+                <button
+                    v-if="isMobile && selectedId"
+                    type="button"
+                    class="tp-icon-btn tp-open-list-btn"
+                    :title="$t('memo.openTree')"
+                    @click="openListDrawer"
+                >
+                    <svg class="tp-open-list-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                        <path
+                            d="M6.2 3.6v13.6a2.2 2.2 0 0 0 2.2 2.2h2.4"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="1.6"
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                        />
+                        <path d="M6.2 8.9h4.1" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+                        <path
+                            d="M11.1 6.6a1.1 1.1 0 0 1 1.1-1.1h2.2l1.2 1.3h4.9a1.1 1.1 0 0 1 1.1 1.1v2.6a1.1 1.1 0 0 1-1.1 1.1h-8.3a1.1 1.1 0 0 1-1.1-1.1z"
+                            fill="currentColor"
+                        />
+                        <path
+                            d="M11.1 15.4a1.1 1.1 0 0 1 1.1-1.1h2.2l1.2 1.3h4.9a1.1 1.1 0 0 1 1.1 1.1v2.6a1.1 1.1 0 0 1-1.1 1.1h-8.3a1.1 1.1 0 0 1-1.1-1.1z"
+                            fill="currentColor"
+                        />
+                    </svg>
                 </button>
                 <!--
                     v1.4.1.15（需求）：删除（进回收站）从「编辑待办」栏挪到顶栏，
@@ -49,8 +91,9 @@
 
         <div class="tp-cols">
             <aside
-                v-show="!isMobile || (!selectedId && showTree)"
+                v-show="!isMobile || showTree"
                 class="tp-col tp-col-tree"
+                :class="{ 'is-drawer': isMobile && showTree }"
                 :style="isMobile ? null : { flexBasis: `${treeWidth}px`, maxWidth: `${treeWidth}px` }"
             >
                 <ArticleFolderTree
@@ -67,20 +110,52 @@
             </aside>
 
             <section
-                v-show="!isMobile || !selectedId"
+                v-show="!isMobile || !selectedId || listDrawer"
                 class="tp-col tp-col-list"
+                :class="{ 'is-drawer': isMobile && listDrawer }"
                 :style="isMobile ? null : { flexBasis: `${listWidth}px`, maxWidth: `${listWidth}px` }"
             >
+                <!--
+                    v1.4.2（需求）：移动端的分类切换从「按钮 → 打开目录树」改成下拉框，
+                    下拉里保持上下层级；后面跟一个「含子类」勾选框，
+                    勾上后列表连子分类的待办一起加载。
+                -->
                 <div v-if="isMobile" class="tp-mobile-bar">
-                    <button type="button" class="tp-mobile-btn" @click="showTree = true">
+                    <button type="button" class="tp-mobile-btn is-icon" :title="$t('memo.openTree')" @click="openTreeDrawer">
                         <font-awesome-icon icon="folder-tree" />
-                        <span>{{ currentFolderName }}</span>
+                    </button>
+                    <el-tree-select
+                        v-model="activeFolder"
+                        class="tp-mobile-folder"
+                        size="small"
+                        :data="folderOptions"
+                        :props="{ value: 'value', label: 'label', children: 'children' }"
+                        node-key="value"
+                        check-strictly
+                        default-expand-all
+                        :render-after-expand="false"
+                        popper-class="tp-folder-popper"
+                        @change="onMobileFolderChange"
+                    />
+                    <label class="tp-mobile-sub" :title="$t('article.includeSubTip')">
+                        <el-checkbox v-model="includeSub" size="small" @change="onIncludeSubChange" />
+                        <span>{{ $t('article.includeSub') }}</span>
+                    </label>
+                    <button
+                        v-if="listDrawer"
+                        type="button"
+                        class="tp-mobile-btn is-icon tp-drawer-close"
+                        :title="$t('common.close')"
+                        @click="closeListDrawer"
+                    >
+                        <font-awesome-icon icon="times" />
                     </button>
                 </div>
                 <ArticleListPanel
                     ref="list"
                     type="todo"
                     :folder-id="activeFolder"
+                    :deep="includeSub"
                     :active-id="selectedId"
                     :instance-id="instanceId"
                     :compact="listWidth < 560"
@@ -90,6 +165,8 @@
                 />
                 <span v-if="!isMobile" class="tp-resizer" :title="$t('memo.treeResize')" @pointerdown.prevent="startResize('list', $event)"></span>
             </section>
+            <!-- v1.4.2：抽屉遮罩（列表 / 目录树共用一套，点遮罩收起） -->
+            <div v-if="isMobile && (showTree || listDrawer)" class="tp-drawer-mask" @click="closeDrawers"></div>
 
             <main class="tp-col tp-col-editor" v-show="!isMobile || !!selectedId">
                 <ArticleEditPanel
@@ -107,23 +184,33 @@
                 />
             </main>
         </div>
+
+        <!-- v1.4.2：切换实例弹窗（与记事管理页 / 我的发布同一个组件） -->
+        <InstanceSwitchDialog
+            v-model="showInstanceDialog"
+            :instance-id="instanceId"
+            :instances="instances"
+            @switch="switchInstanceTo"
+            @manage="openInstanceManagement"
+        />
     </div>
 </template>
 
 <script>
 import { ElMessage } from 'element-plus';
 import DashboardTabs from '@/components/DashboardTabs.vue';
+import InstanceSwitchDialog from '@/components/InstanceSwitchDialog.vue';
 import ArticleFolderTree from '@/components/article/ArticleFolderTree.vue';
 import ArticleListPanel from '@/components/article/ArticleListPanel.vue';
 import ArticleEditPanel from '@/components/article/ArticleEditPanel.vue';
 import { createArticle, setArticleInstance, articleError } from '@/utils/articleApi';
 import { fetchEditorConfig } from '@/utils/articleEditorConfig';
-import { ensureInstanceUnlocked } from '@/utils/instanceSwitch';
+import { ensureInstanceUnlocked, revokeInstanceUnlock } from '@/utils/instanceSwitch';
 import axios from '@/utils/axios';
 
 export default {
     name: 'TodoPage',
-    components: { DashboardTabs, ArticleFolderTree, ArticleListPanel, ArticleEditPanel },
+    components: { DashboardTabs, InstanceSwitchDialog, ArticleFolderTree, ArticleListPanel, ArticleEditPanel },
     data() {
         return {
             isMobile: false,
@@ -133,11 +220,17 @@ export default {
             folders: [],
             selectedId: '',
             showTree: false,
+            /** v1.4.2：移动端编辑态从左侧滑出的待办列表抽屉 */
+            listDrawer: false,
+            /** v1.4.2：列表是否连子分类一起加载 */
+            includeSub: false,
             treeWidth: 200,
             listWidth: 360,
             editorConfig: { toolbarLines: [] },
             /** v1.4.1：移动端滚动时收起顶栏（由编辑面板的滚动判定驱动） */
             barsHidden: false,
+            /** v1.4.2：切换实例弹窗（与记事管理页同一个组件） */
+            showInstanceDialog: false,
         };
     },
     computed: {
@@ -162,6 +255,33 @@ export default {
             if (this.activeFolder === '__unfiled') return this.$t('article.unfiled');
             if (this.activeFolder === '__trash') return this.$t('memo.trash');
             return this.folders.find((f) => f.id === this.activeFolder)?.name || this.$t('article.allTodos');
+        },
+        /**
+         * v1.4.2（需求）：移动端分类下拉的数据源。
+         * 结构按 parentId 还原成树，保留「全部 / 未分类」两项固定入口，回收站放最后。
+         */
+        folderOptions() {
+            const byParent = new Map();
+            for (const f of this.folders) {
+                const p = String(f.parentId || '');
+                if (!byParent.has(p)) byParent.set(p, []);
+                byParent.get(p).push(f);
+            }
+            const build = (pid) =>
+                (byParent.get(pid) || []).map((f) => {
+                    const children = build(String(f.id));
+                    return {
+                        value: String(f.id),
+                        label: String(f.name || ''),
+                        children: children.length ? children : undefined,
+                    };
+                });
+            return [
+                { value: '__all', label: this.$t('article.allTodos') },
+                { value: '__unfiled', label: this.$t('article.unfiled') },
+                ...build(''),
+                { value: '__trash', label: this.$t('memo.trash') },
+            ];
         },
     },
     async mounted() {
@@ -212,9 +332,37 @@ export default {
         },
         onPickFolder(id) {
             this.activeFolder = String(id || '__all');
-            if (this.isMobile) this.showTree = false;
+            if (this.isMobile) {
+                this.showTree = false;
+                this.listDrawer = false;
+            }
             // 回收站里选中一篇没有意义（列表只给恢复 / 彻底删除），顺手退出编辑态
             if (this.activeFolder === '__trash') this.selectedId = '';
+        },
+        /* ── v1.4.2：移动端抽屉（待办列表 / 分类目录） ───────────────── */
+        openListDrawer() {
+            this.showTree = false;
+            this.listDrawer = true;
+        },
+        closeListDrawer() {
+            this.listDrawer = false;
+        },
+        openTreeDrawer() {
+            this.listDrawer = false;
+            this.showTree = true;
+        },
+        closeDrawers() {
+            this.showTree = false;
+            this.listDrawer = false;
+        },
+        /** 移动端分类下拉：选中即切（列表会因 folderId 变化自动重载） */
+        onMobileFolderChange(v) {
+            const id = String(v || '__all');
+            this.activeFolder = id;
+            if (id === '__trash') this.selectedId = '';
+        },
+        onIncludeSubChange() {
+            // deep 由 ArticleListPanel 监听，勾选变化后它会自己重载
         },
         onTreeChanged() {
             this.$refs.list?.reload?.();
@@ -232,6 +380,11 @@ export default {
             // 切到另一篇之前，先把当前这篇没落库的改动写掉
             this.$refs.panel?.flushNow?.();
             this.selectedId = String(id);
+            // 从抽屉里选了一篇：收起抽屉，露出编辑器
+            if (this.isMobile) {
+                this.listDrawer = false;
+                this.showTree = false;
+            }
             if (this.$route?.query?.id !== id) {
                 this.$router.replace({ path: '/todo', query: { ...this.$route.query, id } }).catch(() => {});
             }
@@ -240,6 +393,7 @@ export default {
             // 回列表前把这一篇没落库的改动写掉（自动保存有 0.8~1.5s 空窗）
             this.$refs.panel?.flushNow?.();
             this.selectedId = '';
+            this.listDrawer = false;
             // 回到列表：顶栏必须露出来，否则用户看不到页面切换 / 新建
             this.barsHidden = false;
             if (this.$route?.query?.id) {
@@ -330,6 +484,47 @@ export default {
             } catch (e) {
                 this.instances = [];
             }
+        },
+        /* ── v1.4.2：切换实例（复刻记事管理页 / 我的发布） ───────────────── */
+        openInstanceFromPageSwitch(closeFn) {
+            this.showInstanceDialog = true;
+            if (typeof closeFn === 'function') closeFn();
+        },
+        async switchInstanceTo(id) {
+            const next = id == null ? '' : String(id);
+            if (next === this.instanceId) {
+                this.showInstanceDialog = false;
+                return;
+            }
+            const ok = await ensureInstanceUnlocked(next);
+            if (!ok) return;
+            await revokeInstanceUnlock(this.instanceId);
+            try {
+                localStorage.setItem('gohub_instance_id', next);
+            } catch (e) {
+                /* 隐私模式忽略 */
+            }
+            this.instance = next;
+            this.showInstanceDialog = false;
+            this.$message.success(this.$t('instancePicker.switchSuccess'));
+            setTimeout(() => window.location.reload(), 600);
+        },
+        async openInstanceManagement() {
+            const win = window.open('about:blank', '_blank');
+            let url = '/customerConfig';
+            try {
+                const res = await axios.get('/api/manage/users');
+                const list = Array.isArray(res.data) ? res.data : [];
+                const me = this.$store?.getters?.sessionUser || '';
+                const hit = me ? list.find((u) => u && u.username === me) : null;
+                if (hit && hit.id !== undefined && hit.id !== null && hit.id !== '') {
+                    url = `/customerConfig/edit/${encodeURIComponent(hit.id)}?anchor=instances`;
+                }
+            } catch (e) {
+                /* 取不到就退回用户管理列表 */
+            }
+            if (win) win.location.href = url;
+            else window.open(url, '_blank');
         },
     },
 };
@@ -439,6 +634,9 @@ export default {
 }
 .tp-mobile-bar {
     flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 6px;
     padding: 6px 10px;
     border-bottom: 1px solid var(--el-border-color-lighter);
 }
@@ -454,6 +652,79 @@ export default {
     color: var(--el-text-color-regular);
     font-size: 12.5px;
     cursor: pointer;
+}
+/* v1.4.2：移动端只有图标的按钮 / 分类下拉 / 含子类勾选框 */
+.tp-mobile-btn.is-icon {
+    flex: 0 0 auto;
+    width: 30px;
+    padding: 0;
+    justify-content: center;
+}
+.tp-mobile-folder {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+.tp-mobile-sub {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 12px;
+    color: var(--el-text-color-regular);
+    white-space: nowrap;
+}
+.tp-drawer-close {
+    flex: 0 0 auto;
+}
+
+/* v1.4.2：移动端抽屉（复刻记事管理页：左侧滑出、宽 92%、高 100%、层级在编辑器浮层之上） */
+.tp-col-list.is-drawer,
+.tp-col-tree.is-drawer {
+    position: fixed;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    z-index: 6000;
+    width: 92%;
+    max-width: 92%;
+    height: 100%;
+    background: var(--el-bg-color);
+    box-shadow: 0 0 26px rgba(0, 0, 0, 0.38);
+    animation: tp-drawer-in 0.22s ease-out;
+}
+@keyframes tp-drawer-in {
+    from {
+        transform: translateX(-100%);
+    }
+    to {
+        transform: translateX(0);
+    }
+}
+.tp-drawer-mask {
+    position: fixed;
+    inset: 0;
+    z-index: 5990;
+    background: rgba(0, 0, 0, 0.42);
+    animation: tp-mask-in 0.22s ease-out;
+}
+@keyframes tp-mask-in {
+    from {
+        opacity: 0;
+    }
+    to {
+        opacity: 1;
+    }
+}
+/* 顶栏那枚「打开列表抽屉」图标（与记事管理页同一尺寸） */
+.tp-open-list-icon {
+    width: 15px;
+    height: 15px;
+    display: block;
+}
+.tp-open-list-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
 }
 
 @media (max-width: 900px) {

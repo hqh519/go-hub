@@ -165,6 +165,14 @@
                                 <el-dropdown-item command="comment">
                                     <font-awesome-icon icon="comment-dots" class="mc-menu-icon" />{{ $t('notes.comment') }}
                                 </el-dropdown-item>
+                                <!--
+                                    v1.4.2（需求）：「我的发布 → 瞬间」的更多菜单加「更改实例」，
+                                    把这条瞬间连同附件 / 标签一起挪到同账号的另一个实例。
+                                    广场里别人的瞬间不给这个入口（canChangeInstance 由页面传入）。
+                                -->
+                                <el-dropdown-item v-if="canChangeInstance" command="instance">
+                                    <font-awesome-icon icon="right-left" class="mc-menu-icon" />{{ $t('article.changeInstance') }}
+                                </el-dropdown-item>
                                 <el-dropdown-item command="delete" divided>
                                     <font-awesome-icon icon="trash-alt" class="mc-menu-icon is-danger" />{{ $t('notes.delete') }}
                                 </el-dropdown-item>
@@ -342,10 +350,12 @@ export default {
          * 广场 = 朋友圈式浏览：左侧显示发布者头像 + 昵称，隐藏标签与「公开」徽标。
          * 默认 false，保证「我的笔记」页面的排版与改动前完全一致。
          */
-        square: { type: Boolean, default: false }
+        square: { type: Boolean, default: false },
+        /** v1.4.2（需求）：是否在「更多」菜单里给「更改实例」（只有「我的发布」页打开） */
+        canChangeInstance: { type: Boolean, default: false },
     },
     /** 留言在卡片内部完成读写，只对外广播「这条瞬间的留言数变了」 */
-    emits: ['preview', 'edit', 'delete', 'restore', 'purge', 'tag-click', 'comment-changed', 'edit-time'],
+    emits: ['preview', 'edit', 'delete', 'restore', 'purge', 'tag-click', 'comment-changed', 'edit-time', 'change-instance'],
     data() {
         return {
             // 正文是否被折叠（用户可以点「全文」展开）
@@ -580,6 +590,7 @@ export default {
             if (cmd === 'edit') this.$emit('edit', this.note);
             else if (cmd === 'delete') this.$emit('delete', this.note);
             else if (cmd === 'comment') this.openComposer(null);
+            else if (cmd === 'instance') this.$emit('change-instance', this.note);
         },
         /**
          * 量一次正文的真实高度，和「30% 页面高度」比较。

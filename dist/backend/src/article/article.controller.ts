@@ -128,6 +128,23 @@ export class ArticleController {
     return { success: true, data };
   }
 
+  /**
+   * v1.4.2（需求）：分类「更改实例」—— 连同子分类与其中的文章 / 待办整体换实例。
+   * 路由放在 `folders/:id` 系列之前不影响：路径段更长，不会互相吃掉。
+   */
+  @Post('folders/:id/change-instance')
+  async changeFolderInstance(@Req() req: Request, @Param('id') id: string, @Body() body: Record<string, unknown>) {
+    const { viewer } = this.ctx(req);
+    const r = await this.article.changeFolderInstance(
+      viewer,
+      String(body.instanceId ?? ''),
+      id,
+      (body as Record<string, unknown>).toInstanceId,
+    );
+    this.unwrap(r as { error?: string });
+    return { success: true, data: r };
+  }
+
   // -------- 文章 --------
 
   @Get('list')

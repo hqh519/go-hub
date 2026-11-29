@@ -955,6 +955,37 @@ export class MemoService {
     return { ok: true, parentId: target, docType };
   }
 
+  /**
+   * v1.4.2（需求）：更改实例 —— 把一篇笔记（瞬间 / 记事节点）搬到同账号的另一个实例。
+   *
+   * deep=true 时连子孙节点一起搬（记事节点树用）；瞬间只搬自己。
+   * 搬过去后原节点的 parentId 指向旧实例里的上级 —— 置空落到新实例根级，
+   * 并按新根级重算 docType，避免带着旧实例的类型名飘在新实例里。
+   */
+  async changeNoteInstance(viewer: string, instanceId: string, id: string, toInstanceIdRaw: unknown, deep = true) {
+    const from = String(instanceId || '');
+    const to = String(toInstanceIdRaw ?? '');
+    if (to === from) return { error: '已经是当前实例' as string };
+    const row = await prisma.note.findFirst({
+      where: { id, author: viewer, instanceId: from },
+      select: { id: true, kind: true, isSystem: true, title: true },
+    });
+    if (!row) return { error: '笔记不存在' as string };
+    if (row.isSystem) return { error: '固定一级目录不能更改实例' as string };
+    const ids = deep && row.kind !== 'moment' ? await this.subtreeIds(viewer, from, id) : [String(row.id)];
+    const moved = await prisma.note.updateMany({
+      where: { id: { in: ids }, author: viewer, instanceId: from },
+      data: { instanceId: to },
+    });
+    if (row.kind !== 'moment') {
+      await prisma.note.update({ where: { id }, data: { parentId: '', sort: 0 } });
+      const docType = await this.docTypeForParent(viewer, to, '');
+      await this.retypeSubtree(viewer, to, id, docType);
+    }
+    appLog.info('memo', `笔记「${row.title || row.id}」更改实例：${from || '默认'} → ${to || '默认'}（共 ${moved.count} 篇）`);
+    return { ok: true, notes: moved.count, instanceId: to };
+  }
+
   /** 同级重排（拖拽落位后一次提交；系统固定节点不参与） */
   async reorderNodes(viewer: string, instanceId: string, parentId: string, ids: unknown) {
     const list = Array.isArray(ids) ? ids.map((x) => String(x)) : [];
