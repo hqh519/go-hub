@@ -1118,6 +1118,24 @@ const ZH = {
       ]
     },
     {
+      id: 'whatsnew-14116',
+      title: '九十六、v1.4.1.16 更新要点',
+      intro: '这一版把编辑器里「列表」这一块做完整了。列表项的每一项下面现在可以放任意元素 —— 图片、视频、音频、附件、链接、表格、页签块、公式块、HTML 块、网页嵌入、文档引用、模块引用都能插，也能挂不同类型的子级列表；在列表项的下级段落上点另一个列表按钮，只会在该段落上包一层子列表，不再把整棵列表换掉。层级关系线从「有子列表才画」改成「有子级内容就画」，引述、代码、图片、表格同样画线，线尾用「最后一块的下外边距归零」收在最后一行内容底部。列表的空项回车退格补齐了规则表里的全部 12 格，其中「非起始一级空项退格」以前和「起始项」走了同一条路径，现在会变成上一项下面的普通段落。记事、待办、文章三个编辑页本来就是同一个编辑器，这些行为三端天然一致。另外修了手机端节点树「更多菜单」点不动的问题，待办分类菜单加了「添加待办」，待办编辑页上滚时附属信息栏也一起收起。',
+      items: [
+        { t: '列表项里可以插入任何元素', d: '任务列表、有序列表、无序列表的每一项下面，现在都能插入普通段落里可用的全部元素：图片、视频、音频、附件、链接、表格、页签块、公式块、HTML 块、网页嵌入、文档引用、模块引用。这不是新增了一套插入通道，而是编辑器的数据结构本来就允许 —— 列表项的内容是「任意块」，之前只是没验证过、也没保证回车退格不乱。这一版逐类插入实测并修好了随之而来的行为。' },
+        { t: '子级可以挂不同类型的列表', d: '在任务列表的某一条下面点「有序列表」，现在只会给光标所在的那个下级段落包一层有序子列表，外面那层任务列表原样保留。以前这一下会一路往上找到最外层，把整棵列表换成有序列表 —— 任务列表直接消失。现在按光标位置分三种情况处理：在列表行本身上 → 换这一层的类型；在项内的下级段落上 → 只包这一块；不在列表里 → 正常新建。' },
+        { t: '层级关系线：有子级就画', d: '这条竖线以前只在「列表里还套着列表」时出现，子级换成引述、代码、图片、表格就没了。现在判定条件改成「项内存在第二个子块」，任何子级内容都会画线，任务列表因为勾选框较宽，线往右让了一点，和文字缩进对齐。' },
+        { t: '关系线的下端收在最后一行', d: '线挂在整个列表项上，项的下边界若不处理就会带上最后一段的下外边距，视觉上线会多拖出一小截空白。这一版把列表项内最后一个子块的下外边距归零，线的下端正好落在最后一行内容的底边（实测偏差 0px）。' },
+        { t: '空列表项的回车与退格按规则表补齐', d: '规则表里 12 种情形逐一核对过，补齐的是「非起始一级空列表项按退格」这一格：以前它和「起始项」走同一条路，会直接变成普通段落，把整条列表拆断；现在会变成上一条下面的普通段落（连同该项里原有的子块一起搬过去），再按一次退格才删掉这个段落、光标回到上一行末尾。其余 11 格行为原本就符合，本版只做回归验证。' },
+        { t: '三个编辑页共用同一个编辑器', d: '记事、待办、文章三个编辑页用的都是同一个编辑器组件，文章页只是外面多一层面板外壳（负责保存队列、附属信息栏、标题行）。所以列表规则、可插入内容、层级线的改动三端自动同步，不需要各改一遍。文章页的工具栏与记事页逐项比对一致，列表渲染也已实测。' },
+        { t: '手机端「更多菜单」点得开了', d: '三个原因叠在一起：按钮自己拦掉了点击的冒泡，下拉菜单收不到这次点击；点小按钮时手指按住超过半秒会触发节点长按，随后的点击被当作「长按的尾巴」吞掉；窄屏下按钮的显示依赖「设备没有悬停能力」这个判断，触屏加鼠标的二合一设备可能不匹配，按钮一直是透明的 —— 看不见自然点不到。三处都已修，并把按钮的可点范围向外扩了几像素。' },
+        { t: '待办分类菜单加了「添加待办」', d: '待办管理页左栏分类的「更多菜单」里，新增「添加待办」并排在最上面（只对待办分类出现，笔记分类没有这一项）。点击后会先切到该分类、等列表刷新完再新建，所以新建的待办一定挂在这个分类下，不会跑到上一个选中的分类去。手机端点完会顺手收起分类抽屉。' },
+        { t: '待办编辑页上滚时信息栏也收起', d: '以前上滚只收顶部栏，标题下面那条附属信息栏还占着位置。现在它也一起收起，给正文让出高度，回滚立刻复原。收起量是按实际高度实时测量的 —— 模块区折叠、标题换行导致这一栏变高或变矮，收起后都不会留一条细线。' },
+        { t: '「单价」核查无残留', d: '上一版已把「单价」从表单、类型列表、后端枚举与导出标签里移除，并在启动时把历史数据里的 price 归一为「存量」。这一版复查：前端无入口、后端不识别、导出无字样、归一规则幂等。仍带「单价」二字的只有统计里的派生指标（单价 = 数值 ÷ 份量），那是计算出来的展示值，不是可选类型，因此保留。' },
+        { t: '升级兼容', d: '本版没有数据库结构改动，没有新增表、列或迁移，也没有数据归一动作。旧版本的记事、待办、文章、登记数据与既有链接都不受影响，覆盖代码或镜像即可。' }
+      ]
+    },
+    {
       id: 'whatsnew-14115',
       title: '九十五、v1.4.1.15 更新要点',
       intro: '这一版把「单价」类型彻底下线：登记表单、管理页的类型下拉、后端枚举与导出标签一并移除，历史库里若有 price 条目会在启动时归一到「存量」。编辑器继续收口 —— 历史记录点开就默认载入最后一次保存的内容，「保存」挪到标题行、压在「返回顶部 / 底部」前面，记事页顶栏那枚与工具栏重复的「编辑器设置」去掉了，「粘贴并保留源格式」简化为「粘贴源格式」，块菜单的「在下方插入换行」改名为「下方插入换行符」并真正插入一个 <br>。待办管理页按「待办没有草稿概念」重排：发布开关、封面图、独立的「编辑待办」栏全部移除，回收站按钮并到顶栏刷新左侧，分类栏补上层级关系线，页面滚动时顶部栏与附属信息栏一起收起。手机端节点树的长按菜单与「更多菜单」层级抬到抽屉之上，关掉后再长按也能正常弹出。',
@@ -2951,6 +2969,24 @@ const EN = {
         { t: 'Zero line and mobile tooltip', d: 'The value-0 grid line becomes a dashed line with theme-aware colour (light grey in dark mode so it does not disappear). Tapping outside the chart on a phone hides the tooltip.' },
         { t: 'No more manual cache clearing', d: 'The entry HTML is served with no-store while hashed assets stay immutable; a small version watcher compares the entry script and reloads once when a new build is detected. Upgrades are picked up on the next visit.' },
         { t: 'Upgrade compatibility', d: 'The register table gains a deleted_at column (NULL for all existing rows, meaning not deleted). The unit table was confirmed unused before being dropped. Nothing else changes, so existing data upgrades in place.' }
+      ]
+    },
+    {
+      id: 'en-whatsnew-14116',
+      title: '96. What is new in v1.4.1.16',
+      intro: 'This release finishes the list story in the editor. Every list item can now hold any element - images, video, audio, attachments, links, tables, tab blocks, formula blocks, HTML blocks, web embeds, document references and module references - and can nest a list of a different kind. Pressing another list button while the caret sits on a sub-paragraph now wraps just that paragraph in a sub-list instead of replacing the whole list. Hierarchy lines are drawn whenever an item has any child content, not only when it has a sub-list, and the line now stops at the bottom of the last child line. The empty-item Enter and Backspace table is complete: the previously missing case, a non-first top-level empty item, now becomes a normal paragraph under the previous item instead of breaking the list. Memo, todo and article pages share one editor, so all three behave the same. On top of that, the mobile More menu in the notes tree now actually responds, todo categories gained an Add todo action, and the todo editor meta bar collapses while you scroll.',
+      items: [
+        { t: 'Any element can live inside a list item', d: 'Task, ordered and bullet list items now accept every element a normal paragraph accepts: images, video, audio, attachments, links, tables, tab blocks, formula blocks, HTML blocks, web embeds, document references and module references. This did not need a new insertion path - a list item already holds arbitrary blocks; what was missing was verification and making Enter and Backspace behave. Each element type was inserted and tested in this release, and the behaviour that came with it was fixed.' },
+        { t: 'Nest a list of a different kind', d: 'Pressing Ordered list while the caret is on a sub-paragraph of a task item now wraps just that paragraph in an ordered sub-list and leaves the outer task list intact. Previously the command walked up to the outermost list and converted the entire tree, so the task list disappeared. There are now three cases: caret on the list line itself converts that level, caret on a child block wraps only that block, and caret outside any list creates a new one.' },
+        { t: 'Hierarchy lines whenever there is child content', d: 'The guide line used to appear only when a list was nested inside a list, so a child quote, code block, image or table lost it. The condition is now "the item has a second child block", so any child content draws the line. Task lists get a slightly different offset because of the checkbox, keeping the line aligned with the text indent.' },
+        { t: 'The line stops at the last child line', d: 'The line hangs on the whole list item, and the item bottom would otherwise include the trailing margin of the last block, leaving a short gap of line after the content. The last child block inside a list item now has its bottom margin removed, so the line ends exactly at the bottom of the last line of content (measured 0px difference).' },
+        { t: 'Empty-item Enter and Backspace now match the full rule table', d: 'All twelve cases in the table were checked. The one that was missing is Backspace on a non-first top-level empty item: it used to take the same path as a first item and turn into a normal paragraph, splitting the list. It now becomes a normal paragraph nested under the previous item (carrying over any blocks it already had), and only the next Backspace removes that paragraph and returns the caret to the end of the line above. The other eleven cases already behaved correctly and were regression-tested.' },
+        { t: 'One editor behind all three pages', d: 'Memo, todo and article pages all use the same editor component; the article page only adds a panel shell around it for the save queue, meta bar and title row. List rules, insertable content and hierarchy lines therefore apply everywhere at once. The article page toolbar was compared item by item with the memo page, and list rendering was verified there as well.' },
+        { t: 'The mobile More menu responds again', d: 'Three causes stacked up: the button stopped the click from bubbling, so the dropdown never saw it; holding the small button for more than half a second started the node long-press, and the following click was swallowed as part of that gesture; and on narrow screens the button relied on "device has no hover" to stay visible, which a touch-plus-mouse device may not match, leaving it fully transparent - impossible to tap what you cannot see. All three are fixed, and the tap target was widened by a few pixels.' },
+        { t: 'Add todo from a category menu', d: 'The More menu of a todo category now has Add todo at the top (todo categories only, not note categories). It switches to that category first, waits for the list to reload, then creates the todo, so the new item always lands in the category you clicked rather than the previously selected one. On phones the category drawer closes afterwards.' },
+        { t: 'The todo meta bar collapses on scroll', d: 'Scrolling up used to collapse only the top bar, leaving the meta bar under the title in place. It now collapses too and restores on scroll back. The collapsed offset is measured at runtime, so folding the modules section or wrapping the title - both of which change the bar height - still collapse cleanly without leaving a thin sliver behind.' },
+        { t: 'Price type: confirmed clean', d: 'The previous release removed Price from the form, the type list, the backend enum and the export labels, and normalised historical price rows to Stock at startup. This release rechecked: no frontend entry point, no backend recognition, no export wording, and the normalisation is idempotent. The only remaining use of the word is the derived statistic unit price = value / portion, which is a computed figure rather than a selectable type, so it stays.' },
+        { t: 'Upgrade notes', d: 'No schema changes in this release - no new tables, columns or migrations, and no data normalisation. Existing notes, todos, articles, register data and links are unaffected; overwrite the code or the image.' }
       ]
     },
     {

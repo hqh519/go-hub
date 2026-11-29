@@ -61,6 +61,7 @@
                     @select="onPickFolder"
                     @loaded="onTreeLoaded"
                     @changed="onTreeChanged"
+                    @new-todo="createTodoInFolder"
                 />
                 <span v-if="!isMobile" class="tp-resizer" :title="$t('memo.treeResize')" @pointerdown.prevent="startResize('tree', $event)"></span>
             </aside>
@@ -279,6 +280,17 @@ export default {
             } catch (e) {
                 ElMessage.error(articleError(e).message || this.$t('article.saveFail'));
             }
+        },
+        /* v1.4.1.16（需求）：分类「更多菜单 → 添加待办」——
+           先把当前分类切到该分类，再走同一个 createTodo（标题 / 状态 / 列表刷新全部复用） */
+        async createTodoInFolder(folderId) {
+            const id = String(folderId || '');
+            if (!id) return this.createTodo();
+            this.activeFolder = id;
+            if (this.isMobile) this.showTree = false;
+            await this.$nextTick();
+            await this.$refs.list?.reload?.();
+            return this.createTodo();
         },
         /* 两处拖拽宽度（树栏 / 列表栏），与记事页同一套记忆方式 */
         restoreWidths() {

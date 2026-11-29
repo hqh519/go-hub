@@ -724,14 +724,24 @@ export default {
             this._barSwitchAt = now;
             this.$emit('bars-hidden', next);
         },
-        /** 顶栏真实高度写进 --aep-bar-h，收起时按它精确上移（否则会留一条细线） */
+        /** 顶栏 / 附属信息栏的真实高度写进 CSS 变量，收起时按它精确上移（否则会留一条细线） */
         measureBarHeight() {
             const bar = this.$el && this.$el.querySelector ? this.$el.querySelector('.aep-bar') : null;
-            if (!bar) return;
-            const h = bar.offsetHeight;
-            if (h > 0 && this._aepBarH !== h) {
-                this._aepBarH = h;
-                this.$el.style.setProperty('--aep-bar-h', `${h}px`);
+            if (bar) {
+                const h = bar.offsetHeight;
+                if (h > 0 && this._aepBarH !== h) {
+                    this._aepBarH = h;
+                    this.$el.style.setProperty('--aep-bar-h', `${h}px`);
+                }
+            }
+            /* v1.4.1.16（需求）：模块区收起 / 展开会改高度，每次更新都重新量一次 */
+            const meta = this.$el && this.$el.querySelector ? this.$el.querySelector('.aep-meta') : null;
+            if (meta) {
+                const mh = meta.offsetHeight;
+                if (mh > 0 && this._aepMetaH !== mh) {
+                    this._aepMetaH = mh;
+                    this.$el.style.setProperty('--aep-meta-h', `${mh}px`);
+                }
             }
         },
         flushOnLeave() {
@@ -1408,6 +1418,21 @@ export default {
     padding: 8px 14px 10px;
     border-bottom: 1px solid var(--el-border-color-lighter);
     background: var(--el-bg-color);
+    /* v1.4.1.16（需求）：上滚时与顶栏一起收起，动画口径保持一致 */
+    transition: margin-top 0.18s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.14s linear;
+}
+/*
+ * v1.4.1.16（需求：上滚时把附属信息栏及所有内容区一起隐藏）
+ * ---------------------------------------------------------------------------
+ * 上一版只收起了 .aep-bar（「编辑待办」栏），模块区仍占着几十像素，
+ * 正文能看到的行数没变。这里把整个 .aep-meta（标题行 + 摘要 / 备注 / 封面 /
+ * 分类 / 标签等全部内容区）一起向上收掉，回滚时再展开。
+ * 高度由 measureBarHeight 实测写进 --aep-meta-h，收起后不会留一条细线。
+ */
+.aep-root.is-bar-hidden .aep-meta {
+    margin-top: calc(-1 * var(--aep-meta-h, 44px));
+    opacity: 0;
+    pointer-events: none;
 }
 .aep-meta.is-collapsed {
     padding-bottom: 4px;

@@ -125,7 +125,7 @@
                             @command="(cmd) => onCommand(cmd, data)"
                             @click.stop
                         >
-                            <button type="button" class="mt-more-btn" @click.stop>
+                            <button type="button" class="mt-more-btn">
                                 <font-awesome-icon icon="ellipsis-v" />
                             </button>
                             <template #dropdown>
@@ -790,6 +790,17 @@ export default {
             this.clearLongPress();
             if (!data?.id) return;
             if (event && event.pointerType === 'mouse') return;
+            /*
+             * v1.4.1.16（需求：移动端「更多菜单」按钮点不开）
+             * -------------------------------------------------------------------
+             * 手指落在「更多菜单 / 展开子级」按钮上时，事件会冒泡到节点行，
+             * 连带启动 500ms 长按计时器。手机上点这种 20×14 的小按钮，
+             * 按下时长经常超过 500ms —— 于是弹出来的是「节点右键菜单」，
+             * 更多菜单反而没开（随后那次 click 还被 _swallowClickUntil 吃掉）。
+             * 这两个按钮有自己的交互，按下时不应参与节点长按。
+             */
+            const target = event && event.target;
+            if (target && target.closest && target.closest('.mt-node-more, .mt-more-btn, .mt-node-act')) return;
             this._lpStartX = Number(event?.clientX) || 0;
             this._lpStartY = Number(event?.clientY) || 0;
             this._lpData = data;
@@ -1300,6 +1311,32 @@ export default {
 }
 /* 移动端：操作按钮常显（没有 hover） */
 @media (hover: none) {
+    .mt-node-more,
+    .mt-node-act {
+        opacity: 1;
+    }
+    /*
+     * v1.4.1.16（需求）：手机上的「更多菜单」按钮只有 20×14，手指很难精准落点。
+     * 用伪元素把可点区域向外扩 6px（不改布局、不撑行高），点偏一点也能命中。
+     */
+    .mt-more-btn {
+        position: relative;
+    }
+    .mt-more-btn::before {
+        content: '';
+        position: absolute;
+        left: -6px;
+        right: -6px;
+        top: -7px;
+        bottom: -7px;
+    }
+}
+/*
+ * v1.4.1.16（需求）：窄屏一律常显。
+ * 平板 / 带触控板的二合一设备可能同时报 hover:hover，只靠 (hover:none) 会让
+ * 按钮在手机宽度下仍然是透明的 —— 用户看到的是「这个按钮点不到 / 找不到」。
+ */
+@media (max-width: 900px) {
     .mt-node-more,
     .mt-node-act {
         opacity: 1;

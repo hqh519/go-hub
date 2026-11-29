@@ -3799,6 +3799,132 @@ const CodeBlockView = CodeBlock.extend({
     },
 });
 
+/**
+ * v1.4.1.16（需求）：把「光标所在的那一层列表」整体换成目标类型。
+ *
+ * 与 v1.3.4 的 convertListAtCursor 同一套逻辑，抽到模块级是为了让工具栏
+ * （TOOLS 里的 run 只能拿到 editor）也能复用。
+ * 只换最近一层：光标在子级就只换子级，不会把外层任务列表一起吞掉。
+ */
+function convertListLevel(editor, target) {
+    if (!editor) return false;
+    const { $from } = editor.state.selection;
+    let depth = -1;
+    for (let d = $from.depth; d > 0; d -= 1) {
+        if (['bulletList', 'orderedList', 'taskList'].includes($from.node(d).type.name)) {
+            depth = d;
+            break;
+        }
+    }
+    if (depth < 0) return false;
+    const list = $from.node(depth);
+    if (list.type.name === target) return false;
+    const pos = $from.before(depth);
+    const itemType = target === 'taskList' ? 'taskItem' : 'listItem';
+    const items = [];
+    list.forEach((item) => {
+        items.push({
+            type: itemType,
+            attrs: target === 'taskList' ? { checked: !!item.attrs.checked } : {},
+            content: item.content ? item.content.toJSON() : [{ type: 'paragraph' }],
+        });
+    });
+    let next;
+    try {
+        next = editor.schema.nodeFromJSON({ type: target, content: items });
+    } catch (e) {
+        return false;
+    }
+    const tr = editor.state.tr.replaceWith(pos, pos + list.nodeSize, next);
+    try {
+        tr.setSelection(TextSelection.near(tr.doc.resolve(pos + 2)));
+    } catch (e) {
+        /* 选不中就算了，至少结构已经换掉 */
+    }
+    editor.view.dispatch(tr);
+    editor.view.focus();
+    return true;
+}
+
+/**
+ * v1.4.1.16（需求）：把「列表项的下级段落」包成一个嵌在列表项里的子列表。
+ *
+ * 为什么不交给 Tiptap 的 toggleBulletList：对列表项里的第二个段落调用它，
+ * 实测会把**外层整棵列表**换成目标类型（任务列表直接没了），并不会嵌一层。
+ * 这里自己 replaceWith 一个单条目的列表，结构稳定，也天然支持目标类型与
+ * 外层类型不同（任务列表下挂有序 / 无序子列表）。
+ */
+function wrapBlockInList(editor, target) {
+    if (!editor) return false;
+    const { $from } = editor.state.selection;
+    if (!$from.parent.isTextblock) return false;
+    const start = $from.before();
+    const end = $from.after();
+    const content = $from.parent.content;
+    const para = content.size ? { type: 'paragraph', content: content.toJSON() } : { type: 'paragraph' };
+    const itemType = target === 'taskList' ? 'taskItem' : 'listItem';
+    const item = itemType === 'taskItem'
+        ? { type: 'taskItem', attrs: { checked: false }, content: [para] }
+        : { type: 'listItem', content: [para] };
+    let node;
+    try {
+        node = editor.schema.nodeFromJSON({ type: target, content: [item] });
+    } catch (e) {
+        return false;
+    }
+    const tr = editor.state.tr.replaceWith(start, end, node);
+    try {
+        /* 列表开标记 +1、列表项 +1、段落 +1，光标落到搬过去的正文末尾 */
+        const caret = start + 3 + content.size;
+        tr.setSelection(TextSelection.near(tr.doc.resolve(Math.min(caret, tr.doc.content.size))));
+    } catch (e) {
+        /* 光标兜底 */
+    }
+    editor.view.dispatch(tr);
+    editor.view.focus();
+    return true;
+}
+
+/**
+ * v1.4.1.16（需求）：工具栏「任务 / 无序 / 有序列表」按钮的统一入口。
+ *
+ * 判据只看光标所在位置：
+ *   · 列表项正文段落（item 的第一个子块）→ 处理「这一层列表」：
+ *       同类型 → 取消列表；不同类型 → convertListLevel 换成本层的新类型；
+ *   · 列表项的下级段落 → 自己包一层子列表（wrapBlockInList）；
+ *   · 普通段落 → 交给 Tiptap 原生 toggle 创建列表。
+ */
+function toggleListTypeAtCaret(editor, target) {
+    if (!editor) return false;
+    const cmd = target === 'taskList' ? 'toggleTaskList' : target === 'orderedList' ? 'toggleOrderedList' : 'toggleBulletList';
+    const { $from } = editor.state.selection;
+    let itemDepth = -1;
+    for (let d = $from.depth; d > 0; d -= 1) {
+        const nm = $from.node(d).type.name;
+        if (nm === 'listItem' || nm === 'taskItem') {
+            itemDepth = d;
+            break;
+        }
+    }
+    if (itemDepth > 0) {
+        if ($from.index(itemDepth) === 0) {
+            let listDepth = -1;
+            for (let d = itemDepth - 1; d > 0; d -= 1) {
+                if (/List$/.test($from.node(d).type.name)) {
+                    listDepth = d;
+                    break;
+                }
+            }
+            if (listDepth > 0) {
+                if ($from.node(listDepth).type.name === target) return editor.chain().focus()[cmd]().run();
+                return convertListLevel(editor, target);
+            }
+        }
+        return wrapBlockInList(editor, target);
+    }
+    return editor.chain().focus()[cmd]().run();
+}
+
 const TOOLS = {
     bold: { icon: 'bold', label: 'memo.toolBold', run: (e) => e.chain().focus().toggleBold().run(), active: (e) => e && e.isActive('bold') },
     italic: { icon: 'italic', label: 'memo.toolItalic', run: (e) => e.chain().focus().toggleItalic().run(), active: (e) => e && e.isActive('italic') },
@@ -3812,9 +3938,18 @@ const TOOLS = {
     h4: { label: 'memo.toolH4', run: (e) => e.chain().focus().toggleHeading({ level: 4 }).run(), active: (e) => e && e.isActive('heading', { level: 4 }) },
     h5: { label: 'memo.toolH5', run: (e) => e.chain().focus().toggleHeading({ level: 5 }).run(), active: (e) => e && e.isActive('heading', { level: 5 }) },
     h6: { label: 'memo.toolH6', run: (e) => e.chain().focus().toggleHeading({ level: 6 }).run(), active: (e) => e && e.isActive('heading', { level: 6 }) },
-    bulletList: { icon: 'list-ul', label: 'memo.toolBullet', run: (e) => e.chain().focus().toggleBulletList().run(), active: (e) => e && e.isActive('bulletList') },
-    orderedList: { icon: 'list-ol', label: 'memo.toolOrdered', run: (e) => e.chain().focus().toggleOrderedList().run(), active: (e) => e && e.isActive('orderedList') },
-    taskList: { icon: 'check-square', label: 'memo.toolTask', run: (e) => e.chain().focus().toggleTaskList().run(), active: (e) => e && e.isActive('taskList') },
+    /*
+     * v1.4.1.16（需求：列表项下可以放不同类型的子级列表）
+     * 工具栏的三个列表按钮改成「按最近一层列表处理」：
+     *   · 光标在列表项正文 → 只转换光标所在那一层（子级就是子级，不会把外层整棵换掉）；
+     *   · 光标在列表项的下级段落 → 原生 wrapInList，正好在该项里嵌出一个新列表；
+     *   · 不在列表里 → 原生创建。
+     * 原来直接 toggleBulletList，Tiptap 会把最外层列表整棵换成目标类型，
+     * 于是「任务列表里想要一个无序子列表」得到的是「任务列表没了」。
+     */
+    bulletList: { icon: 'list-ul', label: 'memo.toolBullet', run: (e) => toggleListTypeAtCaret(e, 'bulletList'), active: (e) => e && e.isActive('bulletList') },
+    orderedList: { icon: 'list-ol', label: 'memo.toolOrdered', run: (e) => toggleListTypeAtCaret(e, 'orderedList'), active: (e) => e && e.isActive('orderedList') },
+    taskList: { icon: 'check-square', label: 'memo.toolTask', run: (e) => toggleListTypeAtCaret(e, 'taskList'), active: (e) => e && e.isActive('taskList') },
     blockquote: { icon: 'quote-right', label: 'memo.toolQuote', run: (e) => e.chain().focus().toggleBlockquote().run(), active: (e) => e && e.isActive('blockquote') },
     /* v1.3.3.3（需求）：代码块图标改成 `{}` */
     codeBlock: { svgKey: 'svgBraces', label: 'memo.toolCodeBlock', run: (e) => e.chain().focus().toggleCodeBlock().run(), active: (e) => e && e.isActive('codeBlock') },
@@ -10817,13 +10952,72 @@ export default {
         },
 
         /**
+         * v1.4.1.16（需求）：非起始的一级空列表项，退格后变成「上一项的子级普通段落」。
+         *
+         * 规则表里「非起始一级空列表项」与「起始空列表项」的退格结果不同：
+         *   · 起始项 → 顶格普通段落（它上面没有可挂的上一项）；
+         *   · 非起始项 → 子级普通段落（挂到上一项的末尾，缩进仍在这一层）。
+         * 上一版两种情况都走 unlistCaretItem，非起始项会变成顶格段落，
+         * 视觉上像「列表突然断了」，继续退格还会退回列表里。
+         *
+         * 做法：把当前项的正文段落 + 其余子块整体搬到上一项的末尾（项闭合标记之前），
+         * 再把当前项从列表里摘掉。这样：
+         *   · 视觉位置不变（仍缩进在上一项下）；
+         *   · 继续按退格，会命中 childParagraphContext，删掉这段并回到上一行末尾。
+         */
+        unlistToChildOfPrev(ctx) {
+            const { ed, item, list, index } = ctx;
+            if (index <= 0) return false;
+            const first = item.node.firstChild;
+            let para;
+            try {
+                para = first && first.type.name === 'paragraph'
+                    ? ed.schema.nodes.paragraph.create(first.attrs, first.content, first.marks)
+                    : ed.schema.nodes.paragraph.create();
+            } catch (e) {
+                return false;
+            }
+            const rest = [];
+            item.node.forEach((child, offset, i) => {
+                if (i > 0) rest.push(child);
+            });
+            const prev = list.child(index - 1);
+            if (!prev) return false;
+            /* 上一项的闭合标记之前 = 它的内容末尾；删除当前项不会影响这个位置 */
+            const prevEnd = item.pos - 1;
+            const tr = ed.state.tr;
+            try {
+                tr.delete(item.pos, item.pos + item.node.nodeSize);
+                tr.insert(prevEnd, [para].concat(rest));
+            } catch (e) {
+                return false;
+            }
+            const caret = prevEnd + 1 + para.content.size;
+            try {
+                tr.setSelection(TextSelection.near(tr.doc.resolve(Math.min(caret, tr.doc.content.size)), -1));
+            } catch (e) {
+                /* 位置算偏了不影响结构，光标交给浏览器兜底 */
+            }
+            ed.view.dispatch(tr.scrollIntoView());
+            ed.view.focus();
+            this.onEditorUpdate();
+            return true;
+        },
+
+        /**
          * v1.4.1.7（需求）：「列表项正文段落」上的退格。
          *
          * 非空项先让原生往前删字符；删成空项后再按退格，才删列表标识变普通段落。
+         *
+         * v1.4.1.16（需求）：按规则表区分起始项 / 非起始项 ——
+         *   · 起始一级空项 → 顶格段落（unlistCaretItem）；
+         *   · 非起始一级空项 → 上一项的子级段落（unlistToChildOfPrev）；
+         *   · 子级空项 → 仍是子级段落（unlistCaretItem 本来就是挂在外层列表项里）。
          */
         backspaceCaretList() {
             const ctx = this.listCaretContext();
             if (!ctx || !ctx.isEmpty) return false;
+            if (ctx.level === 1 && ctx.index > 0) return this.unlistToChildOfPrev(ctx);
             return this.unlistCaretItem(ctx);
         },
 
@@ -11050,42 +11244,8 @@ export default {
         convertListAtCursor(target) {
             const ed = this.editor;
             if (!ed || !['bulletList', 'orderedList', 'taskList'].includes(target)) return;
-            const { $from } = ed.state.selection;
-            let depth = -1;
-            for (let d = $from.depth; d > 0; d -= 1) {
-                if (['bulletList', 'orderedList', 'taskList'].includes($from.node(d).type.name)) {
-                    depth = d;
-                    break;
-                }
-            }
-            if (depth < 0) return;
-            const list = $from.node(depth);
-            if (list.type.name === target) return;
-            const pos = $from.before(depth);
-            const itemType = target === 'taskList' ? 'taskItem' : 'listItem';
-            const items = [];
-            list.forEach((item) => {
-                items.push({
-                    type: itemType,
-                    attrs: target === 'taskList' ? { checked: !!item.attrs.checked } : {},
-                    content: item.content ? item.content.toJSON() : [{ type: 'paragraph' }],
-                });
-            });
-            let next;
-            try {
-                next = ed.schema.nodeFromJSON({ type: target, content: items });
-            } catch (e) {
-                ElMessage.error(this.$t('memo.saveFail'));
-                return;
-            }
-            const tr = ed.state.tr.replaceWith(pos, pos + list.nodeSize, next);
-            try {
-                tr.setSelection(TextSelection.near(tr.doc.resolve(pos + 2)));
-            } catch (e) {
-                /* 选不中就算了，至少结构已经换掉 */
-            }
-            ed.view.dispatch(tr);
-            ed.view.focus();
+            /* v1.4.1.16：核心逻辑抽到模块级 convertListLevel，工具栏三个列表按钮共用 */
+            if (!convertListLevel(ed, target)) return;
             this.onEditorUpdate();
             this.syncLineMenu();
         },
@@ -13907,42 +14067,48 @@ export default {
     padding-left: 1.25em;
     border-left: none;
 }
-.me-wysiwyg :deep(.gh-editor-content li:has(> ul)),
-.me-wysiwyg :deep(.gh-editor-content li:has(> ol)),
-.me-wysiwyg :deep(.gh-editor-content li:has(> div > ul)),
-.me-wysiwyg :deep(.gh-editor-content li:has(> div > ol)) {
+/*
+ * v1.4.1.16（需求：关系线覆盖任意子级内容）
+ * ---------------------------------------------------------------------------
+ * 以前只在「li 里有子列表」时画线；现在只要列表项里除正文段落外还有别的块
+ * （子列表 / 段落 / 图片 / 表格 / 引述 / 代码块 / 页签 / 公式…）就画线。
+ * 线尾不再用固定的 bottom 补偿值：把最后一个子块的下外边距归零，
+ * 线直接画到 li 内容盒底部 —— 内容多高线就多长，正好停在最后一行下面。
+ * 起点仍是列表标识下方 1.45em，不顶到图标。
+ */
+.me-wysiwyg :deep(.gh-editor-content ul:not([data-type='taskList']) > li:has(> :nth-child(2))),
+.me-wysiwyg :deep(.gh-editor-content ol > li:has(> :nth-child(2))),
+.me-wysiwyg :deep(.gh-editor-content ul[data-type='taskList'] > li:has(> div > :nth-child(2))) {
     position: relative;
 }
-.me-wysiwyg :deep(.gh-editor-content li:has(> ul))::after,
-.me-wysiwyg :deep(.gh-editor-content li:has(> ol))::after,
-.me-wysiwyg :deep(.gh-editor-content li:has(> div > ul))::after,
-.me-wysiwyg :deep(.gh-editor-content li:has(> div > ol))::after {
+.me-wysiwyg :deep(.gh-editor-content ul:not([data-type='taskList']) > li:has(> :nth-child(2)))::after,
+.me-wysiwyg :deep(.gh-editor-content ol > li:has(> :nth-child(2)))::after {
     content: '';
     position: absolute;
-    /* v1.3.5.2（需求）：上部离列表标识留一点空隙，不要顶到图标 */
     left: -0.75em;
     top: 1.45em;
-    bottom: 0.65em;
+    bottom: 0;
     width: 1px;
     background: var(--el-border-color);
     pointer-events: none;
 }
 /* 任务列表的符号是勾选框，中心在 li 内部 ~0.42em，不是外部圆点 */
-.me-wysiwyg :deep(.gh-editor-content ul[data-type='taskList'] li:has(> div > ul))::after,
-.me-wysiwyg :deep(.gh-editor-content ul[data-type='taskList'] li:has(> div > ol))::after {
+.me-wysiwyg :deep(.gh-editor-content ul[data-type='taskList'] > li:has(> div > :nth-child(2)))::after {
+    content: '';
+    position: absolute;
     left: 0.42em;
-    /*
-     * v1.3.4.2（需求：关系线末尾要与最后一个内容齐平）
-     * li 的高度还包着子列表的 margin-bottom(0.5em) 与末项 margin(0.18em)，
-     * 原来的 0.65em 会让线尾多出一小截。把这段空隙补掉，线就停在最后一行内容下沿。
-     */
-    /* v1.3.5.2（需求）：任务列表线尾与最后一行内容齐平，与有序/无序列表同口径 */
-    bottom: 0.68em;
+    top: 1.45em;
+    bottom: 0;
+    width: 1px;
+    background: var(--el-border-color);
+    pointer-events: none;
 }
-/* 有序列表的数字比圆点宽，竖线再往左一点才对得上数字中心 */
-.me-wysiwyg :deep(.gh-editor-content ol > li:has(> ul))::after,
-.me-wysiwyg :deep(.gh-editor-content ol > li:has(> ol))::after {
-    left: -0.75em;
+/* 线尾对齐：最后一块的下外边距归零，bottom:0 才是「最后一行内容的底部」 */
+.me-wysiwyg :deep(.gh-editor-content li > :last-child) {
+    margin-bottom: 0;
+}
+.me-wysiwyg :deep(.gh-editor-content ul[data-type='taskList'] li > div > :last-child) {
+    margin-bottom: 0;
 }
 /*
  * v1.3.4.1（需求：任务列表上下级层叠在同一位置）

@@ -3771,6 +3771,7 @@
     "searchTodo": "Search title or body",
     "newArticle": "New article",
     "newTodo": "New todo",
+    "addTodoHere": "Add todo here",
     "statusAll": "All statuses",
     "statusDraft": "Draft",
     "statusPublished": "Published",

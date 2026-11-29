@@ -114,12 +114,17 @@
                             @command="(cmd) => onCommand(cmd, data)"
                             @click.stop
                         >
-                            <button type="button" class="aft-more-btn" @click.stop>
+                            <button type="button" class="aft-more-btn">
                                 <font-awesome-icon icon="ellipsis-v" />
                             </button>
                             <template #dropdown>
                                 <el-dropdown-menu>
-                                    <el-dropdown-item command="child">{{ $t('article.newSubFolder') }}</el-dropdown-item>
+                                    <!-- v1.4.1.16（需求）：待办分类的更多菜单里直接新建待办 -->
+                                    <el-dropdown-item v-if="type === 'todo'" command="newTodo">
+                                        <font-awesome-icon icon="plus" class="aft-menu-icon" />
+                                        {{ $t('article.addTodoHere') }}
+                                    </el-dropdown-item>
+                                    <el-dropdown-item command="child" :divided="type === 'todo'">{{ $t('article.newSubFolder') }}</el-dropdown-item>
                                     <el-dropdown-item command="rename">{{ $t('article.renameFolder') }}</el-dropdown-item>
                                     <el-dropdown-item command="delete" divided>{{ $t('article.deleteFolder') }}</el-dropdown-item>
                                 </el-dropdown-menu>
@@ -268,6 +273,8 @@ export default {
             }
         },
         async onCommand(cmd, data) {
+            /* v1.4.1.16（需求）：在该分类下直接新建待办，交给页面去建（页面才知道当前实例 / 列表刷新） */
+            if (cmd === 'newTodo') return this.$emit('new-todo', String(data.id || ''));
             if (cmd === 'child') return this.promptCreate(data.id);
             if (cmd === 'rename') {
                 let name = '';
@@ -554,6 +561,11 @@ export default {
     color: var(--el-color-primary);
     font-weight: 600;
 }
+/* v1.4.1.16（需求）：分类菜单里的「添加待办」图标 */
+.aft-menu-icon {
+    margin-right: 6px;
+    font-size: 11px;
+}
 .aft-more-btn {
     width: 22px;
     height: 22px;
@@ -571,6 +583,18 @@ export default {
 .aft-more-btn:hover {
     background: var(--el-fill-color);
     color: var(--el-color-primary);
+}
+/* v1.4.1.16（需求）：触屏没有 hover，更多按钮必须常显，否则「添加待办」在手机上找不到入口 */
+@media (hover: none) {
+    .aft-more-btn {
+        opacity: 1;
+    }
+}
+/* 窄屏一律常显（二合一设备可能同时报 hover:hover） */
+@media (max-width: 900px) {
+    .aft-more-btn {
+        opacity: 1;
+    }
 }
 .aft-foot {
     flex: 0 0 auto;
