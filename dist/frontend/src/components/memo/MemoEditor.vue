@@ -5270,7 +5270,23 @@ export default {
     watch: {
         note: {
             immediate: true,
-            handler(note) {
+            handler(note, prev) {
+                /*
+                 * v1.4.2.1（修「历史版本记录不到」）：切篇前先把上一版的快照补上。
+                 * 定时器是 3 分钟级的，用户在到点前点了另一篇笔记，这一版就永远不会进历史表。
+                 * 这里只在「编辑器当前装的确实是上一篇」时补压，避免刚打开页面就误压。
+                 */
+                if (prev && prev.id && prev.id !== (note && note.id) && prev.id === this._noteId) {
+                    const md = this.currentMd();
+                    if (String(md || '').trim() && md !== this.lastHistoryMd) {
+                        this.maybePushHistory({
+                            id: prev.id,
+                            md,
+                            title: prev.title || this.title,
+                            version: prev.version || this.version,
+                        });
+                    }
+                }
                 this.applyNote(note);
                 this.loadBacklinks();
                 this.loadNoteTags();
@@ -5303,6 +5319,15 @@ export default {
          *   · 有弹窗 / 灯箱时仍以「先关浮层」为准（白名单只在无层时询问）。
          */
         this._unEscPass = registerEscPassthrough(() => this.exitBlockFocusIfAny());
+        /*
+         * v1.4.2.1（修「历史版本记录不到」）：
+         * 手机切后台 / 锁屏 / 切到别的 App 时，浏览器会冻结定时器，
+         * 醒来后这一轮 3 分钟窗口可能整段错过。转后台的瞬间补压一次最稳。
+         */
+        this._onVisibilityChange = () => {
+            if (document.visibilityState === 'hidden') this.flushHistoryNow();
+        };
+        document.addEventListener('visibilitychange', this._onVisibilityChange);
         /* v1.3.5.2：公式块点击编辑 —— NodeView 只派发位置，这里统一弹窗写回 */
         this.onMathEditEvent = (e) => this.editMathBlock(e && e.detail ? e.detail.pos : -1);
         window.addEventListener('gh-math-edit', this.onMathEditEvent);
@@ -5719,6 +5744,18 @@ export default {
             this._gutterLoad = null;
         }
         if (this.saveTimer) clearTimeout(this.saveTimer);
+        /*
+         * v1.4.2.1（修「历史版本记录不到」）：
+         * 离开页面前把最后一版压进历史 —— 定时器是 3 分钟级的，
+         * 编辑完直接关标签页 / 返回列表时，这一版否则永远不会落库。
+         * 顺序放在清理编辑器之前：flushHistoryNow 还要从编辑器里取当前正文。
+         */
+        this.flushHistoryNow();
+        this.stopHistoryTimer();
+        if (this._onVisibilityChange) {
+            document.removeEventListener('visibilitychange', this._onVisibilityChange);
+            this._onVisibilityChange = null;
+        }
         if (this._cssEl && this._cssEl.parentNode) this._cssEl.parentNode.removeChild(this._cssEl);
         this._cssEl = null;
         if (this._foldStyleEl && this._foldStyleEl.parentNode) this._foldStyleEl.parentNode.removeChild(this._foldStyleEl);
@@ -5934,12 +5971,23 @@ export default {
             this.charCount = this.countChars(md);
             this.updatedAt = Number(note.updatedAt) || 0;
             this.updateWordCount(md);
-            // 换篇时重置历史节流「上次快照」，否则新篇第一分钟不会记历史
-            this.lastHistoryMd = md;
             this.startHistoryTimer();
             this.dirty = false;
             if (this.editor) this.editor.commands.setContent(this.docOf(md), { emitUpdate: false });
             if (this.sourceView) this.sourceView.dispatch({ changes: { from: 0, to: this.sourceView.state.doc.length, insert: md } });
+            /*
+             * v1.4.2.1（修「历史版本记录不到」）
+             *
+             * 原来这里直接把 note.content 当成「上次快照」，但两者并不是同一份文本：
+             *   · note.content 是服务端存下来的，开了「块 ID」后每段行尾带 `^blk_xxxxxxxx`；
+             *   · 定时器里比较的是 currentMd()，由编辑器 JSON 序列化回来，**不带块 ID**。
+             * 于是「上次快照」永远比「当前正文」长一截，定时器每次都判定「内容变了」，
+             * 发一次 POST；后端拿它跟最后一条历史比（那条也不带块 ID）→ 完全一致 → skipped。
+             * 表现就是：历史永远停在很久以前，请求却一直在发。
+             *
+             * 改成在内容灌进编辑器之后，用 currentMd() 取「同一口径」的文本作为基准。
+             */
+            this.lastHistoryMd = this.currentMd() || md;
             // v1.3.3.2：换篇后行号栏要按新内容重排（否则还停在上一篇的行数上）
             this.$nextTick(() => {
                 this.syncGutter();
@@ -6592,8 +6640,12 @@ export default {
                 this.historyTimer = null;
             }
         },
-        async maybePushHistory() {
-            const id = this.note?.id;
+        async maybePushHistory(override) {
+            /*
+             * v1.4.2.1：支持传入「上一篇」的快照参数。
+             * 切篇时编辑器的内容已经被换掉了，只能由调用方在切换前把旧篇的 md 递进来。
+             */
+            const id = (override && override.id) || this.note?.id;
             if (!id || !this.historyEnabled) return;
             /*
              * v1.3.1.2：判据从「dirty」改成「正文与上次快照不同」。
@@ -6602,15 +6654,43 @@ export default {
              * 几乎不可能撞上它是 true 的时刻 —— 这就是「历史好像不会自动保存」的真因。
              * 现在直接比对正文：内容真变了才写，没变不写，既不空转刷表也不漏。
              */
-            const md = this.currentMd();
+            const md = override && override.md != null ? String(override.md) : this.currentMd();
             if (!md.trim()) return;
             if (md === this.lastHistoryMd) return;
             this.lastHistoryMd = md;
             this.historyDirty = false;
             try {
-                await pushNoteHistory(id, { title: this.title, content: md, version: this.version });
+                await pushNoteHistory(id, {
+                    title: (override && override.title) || this.title,
+                    content: md,
+                    version: (override && override.version) || this.version,
+                });
             } catch (e) {
                 /* 历史写失败不影响正文 */
+            }
+        },
+        /**
+         * v1.4.2.1（修「历史版本记录不到」）
+         *
+         * 历史原来只在 3 分钟的定时器到点时才压一条。用户编辑两三分钟就切走 / 关页面时，
+         * 这一版永远等不到定时器，看起来就是「历史里没有我刚才的改动」。
+         * 离开编辑器（切篇 / 卸载 / 页面切到后台）时补压一次，条件与定时器一致：
+         * 正文非空、且与上次快照确实不同。
+         *
+         * 不 await：卸载路径上等不了网络往返，发出去就行。
+         */
+        flushHistoryNow() {
+            const id = this.note?.id;
+            if (!id || !this.historyEnabled) return;
+            const md = this.currentMd();
+            if (!String(md || '').trim()) return;
+            if (md === this.lastHistoryMd) return;
+            this.lastHistoryMd = md;
+            this.historyDirty = false;
+            try {
+                pushNoteHistory(id, { title: this.title, content: md, version: this.version });
+            } catch (e) {
+                /* 忽略 */
             }
         },
         /**

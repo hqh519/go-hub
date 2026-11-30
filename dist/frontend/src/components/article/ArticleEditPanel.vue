@@ -14,41 +14,12 @@
     -->
     <div class="aep-root" :class="{ 'is-embedded': embedded, 'is-bar-hidden': barsHidden }">
         <!--
-            v1.4.1.15（需求）：
-              · 待办不再有「编辑待办」这条栏 —— 保存挪到编辑器标题行（紧跟「返回顶部/底部」），
-                删除（回收站）挪到页面顶栏「刷新」左侧。
-              · 顺带把待办里的「取消发布 / 发布」一起去掉：待办没有草稿态。
-            文章仍保留这条栏（它还是要管草稿/发布的）。
+            v1.4.2.1（需求：文章编辑页直接复刻待办编辑页的结构）
+            · 原来这条「编辑文章」栏里的标题 / 保存 / 发布 / 回收站全部挪走：
+              标题与保存进编辑器标题行（工具栏下一行），发布与回收站进页面顶栏
+              「新建文章」按钮后面，状态与字数在编辑器元信息行 / 底部已有。
+            · 整条栏因此删除，不再保留空壳 —— 两端（文章 / 待办）第一行都是「附属信息」。
         -->
-        <header v-if="type !== 'todo'" class="aep-bar">
-            <button v-if="!embedded" type="button" class="aep-back" @click="$emit('close')">
-                <font-awesome-icon icon="chevron-left" />
-                <span>{{ $t('article.backToList') }}</span>
-            </button>
-            <span class="aep-bar-title">
-                {{ type === 'todo' ? $t('article.todoEdit') : $t('article.articleEdit') }}
-            </span>
-            <span class="aep-state" :class="stateClass">{{ stateText }}</span>
-            <div v-if="articleId" class="aep-bar-stats">
-                <span class="aep-stat-item">{{ $t('article.wordCount', { n: wordCount || 0 }) }}</span>
-                <span v-if="type === 'todo'" class="aep-stat-item aep-stat-todo">
-                    {{ $t('article.todoStat', { done: todoDone || 0, total: todoTotal || 0 }) }}
-                </span>
-            </div>
-            <div v-if="articleId" class="aep-bar-actions">
-                <button type="button" class="aep-btn" :title="$t('article.saveNow')" @click="saveAll">
-                    <font-awesome-icon icon="save" />
-                    <span class="aep-btn-text">{{ $t('article.saveNow') }}</span>
-                </button>
-                <button type="button" class="aep-btn" @click="togglePublish">
-                    <font-awesome-icon :icon="form.status === 'published' ? 'eye-slash' : 'upload'" />
-                    <span class="aep-btn-text">{{ form.status === 'published' ? $t('article.unpublish') : $t('article.publish') }}</span>
-                </button>
-                <button type="button" class="aep-btn is-danger" :title="$t('article.delete')" @click="remove">
-                    <font-awesome-icon icon="trash" />
-                </button>
-            </div>
-        </header>
 
         <div v-if="loading" class="aep-loading">
             <font-awesome-icon icon="spinner" spin />
@@ -85,16 +56,10 @@
                     <span class="aep-meta-hint">{{ $t('article.autosaveHint') }}</span>
                 </div>
                 <div v-show="!metaCollapsed" class="aep-meta-body">
-                    <!-- v1.4.1.1：待办的标题由编辑器渲染（工具栏下一行），这里只在文章里出现 -->
-                    <input
-                        v-if="type !== 'todo'"
-                        v-model="form.title"
-                        class="aep-title"
-                        type="text"
-                        maxlength="200"
-                        :placeholder="$t('article.titlePlaceholder')"
-                        @input="onMetaInput"
-                    />
+                    <!--
+                        v1.4.2.1（需求）：标题挪到编辑区工具栏下方（由编辑器渲染），
+                        这里不再重复给一个输入框 —— 两端（文章 / 待办）同一个位置。
+                    -->
                     <!--
                         v1.4.2（需求）：移动端不再单独给一个「填写摘要 / 封面 / 分类 / 标签」的折叠按钮。
                         「附属信息」这一栏本身就是折叠开关（点标题行收起 / 展开全部），
@@ -157,37 +122,11 @@
                                 <el-option v-for="o in folderOptions" :key="o.id" :label="o.label" :value="o.id" />
                             </el-select>
                         </label>
-                        <!-- v1.4.1.1：待办的标签行由编辑器渲染（与笔记一致），这里只在文章里出现 -->
-                        <div v-if="type !== 'todo'" class="aep-field">
-                            <span class="aep-label">{{ $t('article.tags') }}</span>
-                            <div class="aep-tags">
-                                <span v-for="(t, i) in tags" :key="`${t}-${i}`" class="aep-tag">
-                                    #{{ t }}
-                                    <button type="button" class="aep-tag-x" @click="removeTag(i)">
-                                        <font-awesome-icon icon="times" />
-                                    </button>
-                                </span>
-                                <input
-                                    v-model="tagInput"
-                                    class="aep-tag-input"
-                                    type="text"
-                                    :placeholder="tags.length ? '' : $t('article.tagPlaceholder')"
-                                    @keydown.enter.prevent="commitTag"
-                                    @keydown.space.prevent="commitTag"
-                                    @blur="commitTag"
-                                    @focus="loadTagCandidates"
-                                />
-                            </div>
-                            <div v-if="tagSuggest.length" class="aep-tag-suggest">
-                                <button
-                                    v-for="c in tagSuggest"
-                                    :key="c.id"
-                                    type="button"
-                                    class="aep-tag-sug"
-                                    @mousedown.prevent="pickTag(c.name)"
-                                >#{{ c.name }}</button>
-                            </div>
-                        </div>
+                        <!--
+                            v1.4.2.1（需求）：标签改由编辑器渲染，位置在编辑区下方「标记」行的下一行
+                            （与待办、记事完全一致）。这里不再单独放一个标签输入框，
+                            否则同一篇文章会出现两个标签入口，且两边的候选列表互不同步。
+                        -->
                     </div>
                 </div>
             </div>
@@ -203,8 +142,7 @@
                         :doc-kind="type === 'todo' ? 'todo' : 'article'"
                         :toolbar-config="toolbarConfig"
                         :editor-config="editorConfig"
-                        :hide-head="type !== 'todo'"
-                        :title-save="type === 'todo'"
+                        :title-save="true"
                         :api="editorApi"
                         @saved="onEditorSaved"
                         @save="saveAll"
@@ -359,11 +297,17 @@ export default {
         toolbarConfig: { type: Array, default: () => DEFAULT_TOOLBAR_LINES },
         editorConfig: { type: Object, default: () => ({}) },
     },
-    emits: ['close', 'changed', 'saved'],
+    /* v1.4.2.1：新增 state —— 页面顶栏要按「当前是草稿还是已发布」切换按钮文案 */
+    emits: ['close', 'changed', 'saved', 'state', 'bars-hidden'],
     data() {
         return {
             loading: false,
-            metaCollapsed: false,
+            /*
+             * v1.4.2.1（需求：文章编辑页直接复刻待办）
+             * 「附属信息」两端都默认收起 —— 打开就是「附属信息栏 → 工具栏 → 标题 → 正文」，
+             * 摘要 / 封面 / 分类需要时点一下栏目标题展开。
+             */
+            metaCollapsed: true,
             /**
              * v1.4.0：摘要 / 封面 / 分类 / 标签这一大块在手机上默认收起。
              * 标题必须始终可见（不然连改标题都要先点开），所以它不在这块里。
@@ -518,11 +462,11 @@ export default {
             return {
                 backlinks: false,
                 /*
-                 * v1.4.1.4（需求）：待办编辑区末尾要有「标记」行（复刻记事编辑页）。
-                 * 编辑器默认在外部模块里不显示标记栏，这里为待办放出来；
-                 * 标记候选按 articles 的 type 取（todo 一套、article 一套，互不串台）。
+                 * v1.4.2.1（需求：文章编辑页复刻待办）：
+                 * 标记栏原来只对待办开放，现在文章也要有 —— 候选按 articles 的 type 取
+                 * （todo 一套、article 一套，互不串台）。
                  */
-                marker: this.type === 'todo',
+                marker: true,
                 markerKind: this.type,
                 /*
                  * v1.4.1.6（需求）：位置候选按模块分 —— 待办用的是 todo 类型的位置。
@@ -545,11 +489,12 @@ export default {
                     const cur = this.tabs[this.activeTab];
                     if (cur && payload && typeof payload.content === 'string') cur.content = payload.content;
                     /*
-                     * v1.4.1.1：待办的标题 / 心情 / 天气 / 标记由编辑器那一行改，
-                     * 但落库位置是 articles（不是 notes）。这里把它们同步回 form，
+                     * v1.4.2.1：文章的标题 / 心情 / 天气 / 标记 / 位置也由编辑器那一行改，
+                     * 落库位置是 articles（不是 notes）。这里把它们同步回 form，
                      * 先走一次元信息保存，再保存页签 —— 两笔都在同一条队列上，不会撞版本。
+                     * （v1.4.2.1 之前只有待办走这一支，文章标题在模块区、其余字段都不显示。）
                      */
-                    if (this.type === 'todo' && payload) {
+                    if (payload) {
                         let metaDirty = false;
                         if (typeof payload.title === 'string' && payload.title !== this.form.title) {
                             this.form.title = payload.title;
@@ -603,16 +548,11 @@ export default {
     mounted() {
         this.syncViewport();
         /*
-         * v1.4.2（需求）：手机上不再默认把「摘要 / 封面 / 分类 / 标签」收起来。
-         * 那一层折叠已经移除，附属信息只有一个开关（点「附属信息」栏整块收起 / 展开），
-         * 与桌面端一致；默认展开也不会挤掉正文 —— 需要空间时点一下栏目标题即可。
-         */
-        /*
-         * v1.4.1.1（需求：待办编辑区改成笔记样式）：
+         * v1.4.2.1（需求：文章编辑页改成与待办同一套结构）：
          * 标题已经在编辑器的工具栏下一行，模块区只剩摘要 / 备注 / 封面 / 分类，
-         * 默认收起，打开待办第一眼就是「工具栏 → 标题 → 正文」。
+         * 默认收起，打开文章第一眼就是「附属信息栏 → 工具栏 → 标题 → 正文」。
+         * （初始值已在 data 里设为 true，这里不用再按 type 分支。）
          */
-        if (this.type === 'todo') this.metaCollapsed = true;
         this.restoreTabsWidth();
         window.addEventListener('resize', this.syncViewport);
         window.addEventListener('beforeunload', this.flushOnLeave);
@@ -832,6 +772,8 @@ export default {
                 this.mountEditor();
                 this.dirty = false;
                 this.editorDirty = false;
+                // v1.4.2.1：把状态交给页面顶栏（发布 / 取消发布按钮的文案与图标）
+                this.$emit('state', { status: this.form.status, title: this.form.title });
             } catch (e) {
                 ElMessage.error(articleError(e).message || this.$t('article.loadFail'));
                 this.resetAll();
@@ -852,20 +794,24 @@ export default {
              * （工具栏下一行），所以这里把文章标题传进去，而不是页签名。
              * 文章仍走 hideHead，标题留在上方模块区，行为不变。
              */
-            const isTodo = this.type === 'todo';
+            /*
+             * v1.4.2.1（需求：文章编辑页直接复刻待办编辑页）
+             * 原来文章走 hideHead，标题留在上方模块区，心情 / 天气 / 标记 / 位置一律留空；
+             * 现在两端完全一致：这些字段都由编辑器那一行读写，落库仍然是 articles 表。
+             */
             this.editorNote = {
                 id: this.articleId,
-                title: isTodo ? String(this.form.title || '') : t.title || '',
+                title: String(this.form.title || ''),
                 content: String(t.content || ''),
                 version: this.version,
                 updatedAt: this.articleUpdatedAt,
-                mood: isTodo ? String(this.form.mood || '') : '',
-                moodName: isTodo ? String(this.form.moodName || '') : '',
-                weather: isTodo ? String(this.form.weather || '') : '',
-                weatherName: isTodo ? String(this.form.weatherName || '') : '',
-                markerName: isTodo ? String(this.form.markerName || '') : '',
-                /* v1.4.1.4：待办的「位置」（与笔记同一套 locations 字典） */
-                location: isTodo ? String(this.form.location || '') : '',
+                mood: String(this.form.mood || ''),
+                moodName: String(this.form.moodName || ''),
+                weather: String(this.form.weather || ''),
+                weatherName: String(this.form.weatherName || ''),
+                markerName: String(this.form.markerName || ''),
+                /* v1.4.1.4：位置（与记事同一套 locations 字典） */
+                location: String(this.form.location || ''),
                 seq: tabSeq,
             };
         },
@@ -1252,6 +1198,8 @@ export default {
         onEditorSaved() {
             this.editorDirty = false;
             this.$emit('changed');
+            // v1.4.2.1：标题可能在编辑器标题行里改过，顶栏 tooltip 跟着更新
+            this.$emit('state', { status: this.form.status, title: this.form.title });
         },
         onEditorDirty(v) {
             this.editorDirty = !!v;
@@ -1264,6 +1212,8 @@ export default {
             const ok = await this.flushMeta();
             // v1.4.1：失败就别报「已发布」，否则用户以为上线了，刷新还是草稿
             if (!ok) return;
+            // v1.4.2.1：通知页面顶栏把「发布 / 取消发布」按钮文案换过来
+            this.$emit('state', { status: this.form.status, title: this.form.title });
             ElMessage.success(next === 'published' ? this.$t('article.published') : this.$t('article.unpublished'));
         },
         async remove() {
@@ -1505,19 +1455,31 @@ export default {
     font-size: 11px;
     color: var(--el-text-color-placeholder);
 }
-.aep-due-picker {
+/*
+ * v1.4.2.1（修复：v1.4.2 里设的 156px 没有生效）
+ *
+ * 原因是选择器写法：`.aep-due-picker` 挂在 el-date-picker 这个「透传组件」上，
+ * 而 Vue 的 scoped 作用域属性（data-v-xxx）不会落到这类组件的根元素上，
+ * 于是 `.aep-due-picker[data-v-xxx]` 永远匹配不到 —— 宽度一直沿用
+ * Element Plus 的 `--el-date-editor-width: 220px`。
+ * （同一个坑 RegEntryPage 的时间单元格也踩过，见那边的注释。）
+ *
+ * 改法：从本组件自己的原生容器 .aep-due 往下 :deep() 穿透，
+ * 这样选择器里始终有一个本组件的节点带 data-v，规则才真正落地。
+ */
+.aep-due :deep(.el-date-editor.el-input) {
     /*
-     * v1.4.2（需求：截止时间输入框缩短到刚好显示完日期和时间）
-     * 格式去掉秒（见模板 format），宽度按「2026-11-29 18:40」+ 日历图标实测收紧：
-     * 原来 176px 留着给秒，右边还会被图标挤掉半个字。
+     * 宽度按「2026-11-29 18:40」+ 日历图标实测收紧（格式已去掉秒）：
+     * 156px 刚好放得下日期、时间与图标，不留半截空位。
      */
     width: 156px;
+    min-width: 0;
 }
-.aep-due-picker .el-input__wrapper {
+.aep-due :deep(.el-input__wrapper) {
     box-shadow: none;
     background: var(--el-fill-color-light);
 }
-.aep-due-picker .el-input__inner {
+.aep-due :deep(.el-input__inner) {
     font-size: 12px;
 }
 .aep-due-left {
@@ -1878,14 +1840,16 @@ export default {
 .aep-tab-x:hover {
     color: var(--el-color-danger);
 }
-/* v1.4.1：移动端排在页签末尾的「新增页签」 */
-/* v1.4.1.1（需求）：移动端的「新增页签」只留图标，做成与页签同高的方形虚线按钮 */
+/* v1.4.1：排在页签末尾的「新增页签」 */
+/* v1.4.1.1（需求）：只留图标，做成与页签同高的方形虚线按钮 */
+/* v1.4.2.1（需求）：桌面端这个按钮要落在页签列表后面并水平居中 —— 左右 auto 外边距即可 */
 .aep-tab-add-end {
     flex: 0 0 auto;
     justify-content: center;
     gap: 0;
     width: 40px;
     min-width: 40px;
+    margin: 6px auto 0;
     padding: 0;
     border: 1px dashed var(--el-border-color);
     background: transparent;
@@ -1939,7 +1903,7 @@ export default {
     .aep-meta-hint {
         display: none;
     }
-    .aep-due-picker {
+    .aep-due :deep(.el-date-editor.el-input) {
         width: 148px;
     }
     .aep-due-left {
@@ -1971,6 +1935,10 @@ export default {
     .aep-tab {
         margin-bottom: 0;
         white-space: nowrap;
+    }
+    /* 移动端页签是横排，「新增」固定在行末尾，不能沿用桌面端的 auto 外边距（会把它挤开） */
+    .aep-tab-add-end {
+        margin: 0;
     }
     .aep-tabs-tip {
         display: none;

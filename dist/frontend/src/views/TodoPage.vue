@@ -135,6 +135,7 @@
                         default-expand-all
                         :render-after-expand="false"
                         popper-class="tp-folder-popper"
+                        @visible-change="onFolderDropdownVisible"
                         @change="onMobileFolderChange"
                     />
                     <label class="tp-mobile-sub" :title="$t('article.includeSubTip')">
@@ -203,7 +204,7 @@ import InstanceSwitchDialog from '@/components/InstanceSwitchDialog.vue';
 import ArticleFolderTree from '@/components/article/ArticleFolderTree.vue';
 import ArticleListPanel from '@/components/article/ArticleListPanel.vue';
 import ArticleEditPanel from '@/components/article/ArticleEditPanel.vue';
-import { createArticle, setArticleInstance, articleError } from '@/utils/articleApi';
+import { createArticle, fetchFolders, setArticleInstance, articleError } from '@/utils/articleApi';
 import { fetchEditorConfig } from '@/utils/articleEditorConfig';
 import { ensureInstanceUnlocked, revokeInstanceUnlock } from '@/utils/instanceSwitch';
 import axios from '@/utils/axios';
@@ -296,6 +297,8 @@ export default {
         setArticleInstance(this.instance);
         this.restoreWidths();
         this.fetchInstances();
+        // v1.4.2.1（需求）：分类下拉要能独立加载，不再依赖左侧目录树先渲染一次
+        this.loadFolders();
         this.editorConfig = await fetchEditorConfig(this.instance);
         const id = String(this.$route?.query?.id || '');
         if (id) this.openTodo(id);
@@ -334,7 +337,13 @@ export default {
             this.activeFolder = String(id || '__all');
             if (this.isMobile) {
                 this.showTree = false;
-                this.listDrawer = false;
+                /*
+                 * v1.4.2.1（需求）：在「目录」抽屉里点了分类之后，不要直接回编辑页 ——
+                 * 先切回待办列表抽屉，让用户看到这个分类下有哪些待办，
+                 * 再点某一条才进编辑页（与桌面端「左栏点分类 → 中栏看列表」一致）。
+                 * 列表页自己（没有正在编辑的待办）不需要再套一层抽屉。
+                 */
+                this.listDrawer = !!this.selectedId;
             }
             // 回收站里选中一篇没有意义（列表只给恢复 / 彻底删除），顺手退出编辑态
             if (this.activeFolder === '__trash') this.selectedId = '';
@@ -355,11 +364,32 @@ export default {
             this.showTree = false;
             this.listDrawer = false;
         },
+        /**
+         * v1.4.2.1（需求）：移动端分类下拉点开时要能直接看到分类。
+         * 之前分类数据只由左侧目录树 emit 上来，没打开过抽屉时下拉是空的；
+         * 这里补一次主动拉取，与树用同一个接口、同一份结构。
+         */
+        async loadFolders() {
+            try {
+                const r = await fetchFolders('todo');
+                this.folders = Array.isArray(r?.nodes) ? r.nodes : [];
+            } catch (e) {
+                /* 拉不到就等目录树那边补 */
+            }
+        },
+        onFolderDropdownVisible(visible) {
+            if (visible && !this.folders.length) this.loadFolders();
+        },
         /** 移动端分类下拉：选中即切（列表会因 folderId 变化自动重载） */
         onMobileFolderChange(v) {
             const id = String(v || '__all');
             this.activeFolder = id;
             if (id === '__trash') this.selectedId = '';
+            /*
+             * v1.4.2.1（需求）：在编辑页通过下拉换分类，同样先回列表抽屉 ——
+             * 换分类的意图是「看看这个分类下有什么」，不是继续编辑上一篇。
+             */
+            if (this.isMobile) this.listDrawer = !!this.selectedId;
         },
         onIncludeSubChange() {
             // deep 由 ArticleListPanel 监听，勾选变化后它会自己重载
@@ -559,6 +589,54 @@ export default {
     margin-top: calc(-1 * var(--tp-tb-h, 49px) - 1px);
     opacity: 0;
     pointer-events: none;
+}
+/* ── v1.4.2.1（需求）：页面切换下拉里的「切换实例」条目，逐字复刻记事管理页 ── */
+.tp-page :deep(.page-option-sep) {
+    flex: 0 0 auto;
+    height: 1px;
+    margin: 6px 4px;
+    background: var(--el-border-color-lighter);
+    opacity: 0.9;
+}
+.tp-page :deep(.admin-page-instance-option) {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    width: 100%;
+    box-sizing: border-box;
+    height: var(--page-option-height, 37px);
+    padding: 0 12px;
+    border: none;
+    border-radius: 10px;
+    background: transparent;
+    color: var(--el-text-color-primary);
+    font-family: inherit;
+    font-size: var(--page-option-font-size, 15px);
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+}
+.tp-page :deep(.admin-page-instance-option:hover) {
+    color: var(--el-color-primary);
+}
+.tp-page :deep(.admin-page-instance-seq) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    box-sizing: border-box;
+    border-radius: 999px;
+    background: var(--el-color-primary);
+    color: #fff;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 16px;
+}
+.tp-page :deep(.admin-page-instance-icon) {
+    font-size: 13px;
+    opacity: 0.75;
 }
 .tp-topbar-right {
     margin-left: auto;

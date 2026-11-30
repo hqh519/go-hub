@@ -34,6 +34,44 @@
                     <font-awesome-icon icon="plus" class="ap-publish-icon" />
                     <span class="ap-publish-text">{{ $t('article.newArticle') }}</span>
                 </button>
+                <!--
+                    v1.4.2.1（需求：文章编辑页复刻待办）
+                    原来「发布 / 取消发布」和「回收站」挤在编辑区上方的「编辑文章」栏里，
+                    现在那条栏整体删除，这两个动作移到顶栏「新建文章」后面。
+                    只在编辑某篇文章时出现，列表页不显示。
+                -->
+                <button
+                    v-if="selectedId && editorStatus"
+                    type="button"
+                    class="ap-icon-btn"
+                    :class="{ 'is-on': editorStatus === 'published' }"
+                    :title="editorStatus === 'published' ? $t('article.unpublish') : $t('article.publish')"
+                    @click="$refs.panel?.togglePublish?.()"
+                >
+                    <font-awesome-icon :icon="editorStatus === 'published' ? 'eye-slash' : 'upload'" />
+                </button>
+                <button
+                    v-if="selectedId && editorStatus"
+                    type="button"
+                    class="ap-icon-btn is-danger"
+                    :title="$t('article.delete')"
+                    @click="$refs.panel?.remove?.()"
+                >
+                    <font-awesome-icon icon="trash" />
+                </button>
+                <!--
+                    v1.4.2.1：编辑区原来靠「编辑文章」栏里的「返回列表」回去，
+                    那条栏已删除，入口收到顶栏（桌面与移动端都需要，否则进编辑就出不来）。
+                -->
+                <button
+                    v-if="selectedId"
+                    type="button"
+                    class="ap-icon-btn"
+                    :title="$t('article.backToList')"
+                    @click="backToList"
+                >
+                    <font-awesome-icon icon="list" />
+                </button>
                 <button type="button" class="ap-icon-btn" :title="$t('article.refresh')" @click="reloadAll">
                     <font-awesome-icon icon="sync" />
                 </button>
@@ -94,6 +132,7 @@
                     :editor-config="editorConfig"
                     @close="backToList"
                     @changed="onEditorChanged"
+                    @state="onEditorState"
                     @bars-hidden="barsHidden = $event"
                 />
             </main>
@@ -131,6 +170,8 @@ export default {
             showInstanceDialog: false,
             /** v1.4.1：移动端滚动时收起顶栏（由编辑面板的滚动判定驱动） */
             barsHidden: false,
+            /** v1.4.2.1：当前编辑中文章的发布状态（空 = 还没加载完，先不显示这两个按钮） */
+            editorStatus: '',
         };
     },
     computed: {
@@ -226,6 +267,10 @@ export default {
             // 标题 / 完成率变了，列表与目录计数跟着刷新（不碰编辑器自身）
             this.$refs.list?.reload?.();
             this.$refs.tree?.reload?.();
+        },
+        /** v1.4.2.1：编辑面板把发布状态顶上来，顶栏按钮据此换图标与 tooltip */
+        onEditorState(payload) {
+            if (payload && payload.status) this.editorStatus = String(payload.status);
         },
         reloadAll() {
             this.$refs.tree?.reload?.();
@@ -411,6 +456,15 @@ export default {
 .ap-icon-btn:hover {
     background: var(--el-fill-color);
     color: var(--el-color-primary);
+}
+/* v1.4.2.1：编辑中显示的两个动作按钮 —— 已发布时高亮、删除走危险色 */
+.ap-icon-btn.is-on {
+    color: var(--el-color-primary);
+    background: var(--el-color-primary-light-9);
+}
+.ap-icon-btn.is-danger:hover {
+    background: var(--el-color-danger-light-9);
+    color: var(--el-color-danger);
 }
 .ap-cols {
     flex: 1 1 auto;

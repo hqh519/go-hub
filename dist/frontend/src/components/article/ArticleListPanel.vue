@@ -428,13 +428,34 @@ export default {
         async toggleDone(item) {
             const next = !item.done;
             item.done = next;
+            /*
+             * v1.4.2.1（需求：勾选 / 取消勾选待办时，同步更新底部的「已完成 x 项 / 未完成 x 项」）
+             *
+             * 底部统计来自服务端对「整份筛选结果」的聚合（doneCount / undoneCount），
+             * 勾选只是一次 updateArticle，不会重新拉列表，所以这里要就地加减。
+             * 这里只改计数、不重排列表：待办列表固定按创建时间倒序，
+             * 勾选不该让条目跳位置（否则刚点的那条会从指下溜走）。
+             */
+            this.applyStatDelta(next);
             try {
                 const r = await updateArticle(item.id, { done: next });
                 if (r?.version) item.version = r.version;
                 this.$emit('changed');
             } catch (e) {
                 item.done = !next;
+                // 保存失败要连统计一起回滚，否则底部会一直多算 / 少算一条
+                this.applyStatDelta(!next);
                 ElMessage.error(articleError(e).message || this.$t('article.saveFail'));
+            }
+        },
+        /** 按「这一条变成 done 还是未完成」调整底部统计（回滚时传相反值即可） */
+        applyStatDelta(isDone) {
+            if (isDone) {
+                this.doneCount += 1;
+                this.undoneCount = Math.max(0, this.undoneCount - 1);
+            } else {
+                this.doneCount = Math.max(0, this.doneCount - 1);
+                this.undoneCount += 1;
             }
         },
         async onCommand(cmd, item) {
@@ -1008,11 +1029,19 @@ export default {
 
 @media (max-width: 900px) {
     .alp-toolbar {
-        flex-wrap: wrap;
+        /*
+         * v1.4.2.1（需求：移动端把「刷新」按钮与搜索框放同一行）
+         * 原来这里 flex-wrap: wrap + 搜索框 flex-basis 100%，搜索框独占一行、
+         * 刷新按钮被挤到第二行。现在强制单行，搜索框自适应剩余宽度
+         * （min-width: 0 才能让它真正被压缩，否则内容宽度会把行撑开）。
+         */
+        flex-wrap: nowrap;
         padding: 8px 10px;
+        gap: 6px;
     }
     .alp-search {
-        flex: 1 1 100%;
+        flex: 1 1 auto;
+        min-width: 0;
     }
     .alp-select-sort {
         display: none;

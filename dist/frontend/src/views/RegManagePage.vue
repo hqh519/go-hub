@@ -2300,6 +2300,54 @@ export default {
     background: var(--el-bg-color);
     border-bottom: 1px solid var(--el-border-color-lighter);
 }
+/* ── v1.4.2.1（需求）：页面切换下拉里的「切换实例」条目，逐字复刻记事管理页 ── */
+.reg-page :deep(.page-option-sep) {
+    flex: 0 0 auto;
+    height: 1px;
+    margin: 6px 4px;
+    background: var(--el-border-color-lighter);
+    opacity: 0.9;
+}
+.reg-page :deep(.admin-page-instance-option) {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    width: 100%;
+    box-sizing: border-box;
+    height: var(--page-option-height, 37px);
+    padding: 0 12px;
+    border: none;
+    border-radius: 10px;
+    background: transparent;
+    color: var(--el-text-color-primary);
+    font-family: inherit;
+    font-size: var(--page-option-font-size, 15px);
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+}
+.reg-page :deep(.admin-page-instance-option:hover) {
+    color: var(--el-color-primary);
+}
+.reg-page :deep(.admin-page-instance-seq) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    box-sizing: border-box;
+    border-radius: 999px;
+    background: var(--el-color-primary);
+    color: #fff;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 16px;
+}
+.reg-page :deep(.admin-page-instance-icon) {
+    font-size: 13px;
+    opacity: 0.75;
+}
 @media (max-width: 900px) {
     .reg-topbar {
         padding: 6px;

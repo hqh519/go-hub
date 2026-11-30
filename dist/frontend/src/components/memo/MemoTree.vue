@@ -395,6 +395,15 @@ export default {
             moveSaving: false,
             moveTargetId: '',
             moveNode: null,
+            /*
+             * v1.4.2.1（修复：点了「更改实例」没反应）
+             * 上一版只在 methods 里给这三个字段赋值，忘了在 data 里声明 ——
+             * Options API 不会把「运行时新加的属性」变成响应式的，
+             * 于是 v-model 绑的 changeInstanceVisible 永远是 undefined，弹窗自然不出现。
+             */
+            changeInstanceVisible: false,
+            changeInstanceId: '',
+            changeInstanceName: '',
             docTypes: DOC_TYPES,
             iconChoices: ICON_CHOICES.filter(Boolean),
         };
