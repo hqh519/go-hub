@@ -584,4 +584,46 @@ export default {
         border-left: none;
     }
 }
+
+/*
+ * v1.4.2-2（需求）：左上角「页面切换」按钮上显示当前实例序号。
+ * 与 MemoPage / TodoPage 逐字同款 —— 类名与 --instance-seq 变量本来就在，
+ * 之前只缺这段 ::after，所以序号一直画不出来。
+ */
+.ap-page.has-instance-badge :deep(.page-option.is-current .page-switcher-title::after) {
+    content: var(--instance-seq, "");
+    margin-left: 4px;
+    font-size: 0.72em;
+    font-weight: 700;
+    line-height: 1;
+    color: var(--tabs-switcher-accent-color, var(--el-color-primary));
+    vertical-align: 1px;
+}
+
+@media (max-width: 768px) {
+    .ap-page.has-instance-badge :deep(.page-option.is-current) {
+        position: relative;
+    }
+
+    .ap-page.has-instance-badge :deep(.page-option.is-current .page-switcher-title::after) {
+        content: none;
+    }
+
+    .ap-page.has-instance-badge :deep(.page-option.is-current::after) {
+        content: var(--instance-seq, "");
+        position: absolute;
+        z-index: 2;
+        top: -2px;
+        left: 6px;
+        min-width: 14px;
+        padding: 0 3px;
+        border-radius: 999px;
+        background: var(--el-color-primary);
+        color: #fff;
+        font-size: 9px;
+        font-weight: 700;
+        line-height: 14px;
+        text-align: center;
+    }
+}
 </style>

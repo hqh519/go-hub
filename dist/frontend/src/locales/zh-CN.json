@@ -3774,6 +3774,7 @@
     "statusAll": "全部状态",
     "statusDraft": "草稿",
     "statusPublished": "已发布",
+    "sortDefault": "默认排序",
     "sortUpdated": "最近修改",
     "sortCreated": "最近创建",
     "sortTitle": "按标题",

@@ -30,6 +30,8 @@
                 <el-option :label="$t('article.statusPublished')" value="published" />
             </el-select>
             <el-select v-model="sort" class="alp-select alp-select-sort" size="small" @change="reload">
+                <!-- v1.4.2-2：待办默认用「未完成在前 + 截止时间升序」这套专用序 -->
+                <el-option v-if="type === 'todo'" :label="$t('article.sortDefault')" value="default" />
                 <el-option :label="$t('article.sortUpdated')" value="updated" />
                 <el-option :label="$t('article.sortCreated')" value="created" />
                 <el-option :label="$t('article.sortTitle')" value="title" />
@@ -130,7 +132,7 @@
                                 >
                                     <font-awesome-icon icon="calendar-day" />{{ dueLeft(item).text }}
                                 </span>
-                                <span class="alp-meta-item">
+                                <span class="alp-meta-item alp-word">
                                     <font-awesome-icon icon="font" />{{ $t('article.wordCount', { n: item.wordCount || 0 }) }}
                                 </span>
                             </template>
@@ -181,7 +183,12 @@
                             </button>
                         </template>
                         <template v-else>
-                            <button type="button" class="alp-btn is-primary" @click="$emit('edit', item.id)">
+                            <!--
+                                v1.4.2-2（需求）：待办的「编辑」按钮收进「⋯」菜单，
+                                行尾只留一个更多按钮，列表更清爽。
+                                文章保持原样（它还挂着一个发布状态切换，动它容易误伤）。
+                            -->
+                            <button v-if="type !== 'todo'" type="button" class="alp-btn is-primary" @click="$emit('edit', item.id)">
                                 {{ $t('article.edit') }}
                             </button>
                             <el-dropdown trigger="click" @command="(cmd) => onCommand(cmd, item)" @click.stop>
@@ -190,6 +197,9 @@
                                 </button>
                                 <template #dropdown>
                                     <el-dropdown-menu>
+                                        <el-dropdown-item v-if="type === 'todo'" command="edit">
+                                            {{ $t('article.edit') }}
+                                        </el-dropdown-item>
                                         <!--
                                             v1.4.1.15（需求）：待办没有草稿 / 发布两态，列表行的「⋯」
                                             里也不该再给出这一项 —— 编辑页的发布按钮已经移除了，
@@ -269,7 +279,8 @@ export default {
             search: '',
             status: '',
             /* v1.4.1（需求）：待办按创建日期倒序；文章保持「最近更新」 */
-            sort: this.type === 'todo' ? 'created' : 'updated',
+            /* v1.4.2-2：待办改成专用默认序（未完成在前 + 截止时间升序），见后端 listTodoDefault */
+            sort: this.type === 'todo' ? 'default' : 'updated',
         };
     },
     computed: {
@@ -459,6 +470,11 @@ export default {
             }
         },
         async onCommand(cmd, item) {
+            /* v1.4.2-2：待办的「编辑」收进「⋯」菜单后，从同一个入口进编辑页 */
+            if (cmd === 'edit') {
+                this.$emit('edit', item.id);
+                return;
+            }
             if (cmd === 'togglePublish') {
                 const next = item.status === 'published' ? 'draft' : 'published';
                 try {
@@ -923,7 +939,9 @@ export default {
 }
 .alp-end {
     flex: 0 0 auto;
-    padding: 6px 0 14px;
+    /* v1.4.2-2（需求）：统计行行高调矮 —— 上下留白各收一半，正文不再被顶开 */
+    padding: 2px 0 6px;
+    line-height: 1.4;
     text-align: center;
     font-size: 11.5px;
     color: var(--el-text-color-placeholder);
@@ -1058,6 +1076,18 @@ export default {
     }
     /* 手机上只留「作者 + 时间」，浏览 / 评论 / 字数在小屏上只会让那一行折成两排 */
     .alp-meta-item:nth-child(n + 3) {
+        display: none;
+    }
+    /*
+     * v1.4.2-2（需求）：移动端待办列表也要看到「剩 x 天」。
+     * 上面那条 nth-child 会把第 3 个之后的项全部藏掉，而待办的截止时间在
+     * 「分类（可能没有）→ 创建日期 → 剩x天 → 字数」里的位置不固定，
+     * 常常正好被切掉。这里对待办单独放出来，同时收掉手机上没有价值的字数。
+     */
+    .alp-root.is-todo .alp-meta-item.alp-due {
+        display: inline-flex;
+    }
+    .alp-root.is-todo .alp-meta-item.alp-word {
         display: none;
     }
     .alp-progress {

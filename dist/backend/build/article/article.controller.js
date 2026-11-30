@@ -104,6 +104,35 @@ let ArticleController = class ArticleController {
         const data = await this.article.tagCandidates(viewer, instanceId || '', type);
         return { success: true, data };
     }
+    async pushHistory(req, id, body) {
+        const { viewer } = this.ctx(req);
+        const r = await this.article.pushHistory(viewer, String(body.instanceId ?? ''), id, {
+            title: body.title,
+            content: body.content,
+            tabs: body.tabs,
+            version: body.version,
+        });
+        this.unwrap(r);
+        return { success: true, data: r };
+    }
+    async listHistory(req, id, instanceId) {
+        const { viewer } = this.ctx(req);
+        const r = await this.article.listHistory(viewer, instanceId || '', id);
+        this.unwrap(r);
+        return { success: true, data: r };
+    }
+    async getHistory(req, id, hid, instanceId) {
+        const { viewer } = this.ctx(req);
+        const r = await this.article.getHistory(viewer, instanceId || '', id, hid);
+        this.unwrap(r);
+        return { success: true, data: r };
+    }
+    async restoreHistory(req, id, hid, body) {
+        const { viewer } = this.ctx(req);
+        const r = await this.article.restoreHistory(viewer, String(body?.instanceId ?? ''), id, hid);
+        this.unwrap(r);
+        return { success: true, data: r };
+    }
     async detail(req, id, instanceId) {
         const { viewer } = this.ctx(req);
         const r = await this.article.getArticle(viewer, instanceId || '', id);
@@ -249,6 +278,44 @@ __decorate([
     __metadata("design:paramtypes", [Object, String, String]),
     __metadata("design:returntype", Promise)
 ], ArticleController.prototype, "tags", null);
+__decorate([
+    (0, common_1.Post)(':id/history'),
+    __param(0, (0, common_1.Req)()),
+    __param(1, (0, common_1.Param)('id')),
+    __param(2, (0, common_1.Body)()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [Object, String, Object]),
+    __metadata("design:returntype", Promise)
+], ArticleController.prototype, "pushHistory", null);
+__decorate([
+    (0, common_1.Get)(':id/history'),
+    __param(0, (0, common_1.Req)()),
+    __param(1, (0, common_1.Param)('id')),
+    __param(2, (0, common_1.Query)('instanceId')),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [Object, String, String]),
+    __metadata("design:returntype", Promise)
+], ArticleController.prototype, "listHistory", null);
+__decorate([
+    (0, common_1.Get)(':id/history/:hid'),
+    __param(0, (0, common_1.Req)()),
+    __param(1, (0, common_1.Param)('id')),
+    __param(2, (0, common_1.Param)('hid')),
+    __param(3, (0, common_1.Query)('instanceId')),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [Object, String, String, String]),
+    __metadata("design:returntype", Promise)
+], ArticleController.prototype, "getHistory", null);
+__decorate([
+    (0, common_1.Post)(':id/history/:hid/restore'),
+    __param(0, (0, common_1.Req)()),
+    __param(1, (0, common_1.Param)('id')),
+    __param(2, (0, common_1.Param)('hid')),
+    __param(3, (0, common_1.Body)()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [Object, String, String, Object]),
+    __metadata("design:returntype", Promise)
+], ArticleController.prototype, "restoreHistory", null);
 __decorate([
     (0, common_1.Get)(':id'),
     __param(0, (0, common_1.Req)()),

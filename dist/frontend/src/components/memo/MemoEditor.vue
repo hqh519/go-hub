@@ -5083,6 +5083,23 @@ export default {
             return !this.extApiActive || this.api.history !== false;
         },
         /**
+         * v1.4.2-2：历史接口的四件套。
+         *
+         * 记事走 memoApi（note_histories），文章 / 待办由编辑面板注入
+         * pushHistory / fetchHistory / fetchHistoryItem / restoreHistory
+         * （article_histories，多页签快照）。这套注入和反链、标签、保存是同一个约定 ——
+         * 编辑器只认「这一篇的 id」，不知道背后是哪张表。
+         */
+        historyApi() {
+            const api = this.api || {};
+            return {
+                push: typeof api.pushHistory === 'function' ? api.pushHistory : pushNoteHistory,
+                list: typeof api.fetchHistory === 'function' ? api.fetchHistory : fetchNoteHistory,
+                item: typeof api.fetchHistoryItem === 'function' ? api.fetchHistoryItem : fetchNoteHistoryItem,
+                restore: typeof api.restoreHistory === 'function' ? api.restoreHistory : restoreNoteHistory,
+            };
+        },
+        /**
          * v1.4.1.4（需求）：标记栏的显隐 —— 记事默认显示；
          * 外部模块（文章 / 待办）默认不显示，待办通过 api.marker = true 放出来。
          */
@@ -6575,7 +6592,7 @@ export default {
             }
             this.historyLoading = true;
             try {
-                const r = await fetchNoteHistory(id);
+                const r = await this.historyApi.list(id);
                 this.historyItems = Array.isArray(r?.items) ? r.items : [];
             } catch (e) {
                 this.historyItems = [];
@@ -6588,7 +6605,7 @@ export default {
             if (!id || !item?.id) return;
             this.historySelectedId = item.id;
             try {
-                this.historyPreview = await fetchNoteHistoryItem(id, item.id);
+                this.historyPreview = await this.historyApi.item(id, item.id);
             } catch (e) {
                 ElMessage.error(this.$t('memo.historyLoadFail'));
             }
@@ -6611,7 +6628,7 @@ export default {
                 return;
             }
             try {
-                const r = await restoreNoteHistory(id, item.id);
+                const r = await this.historyApi.restore(id, item.id);
                 this.version = Number(r?.version) || this.version + 1;
                 this.updatedAt = Number(r?.updatedAt) || Date.now();
                 this.dirty = false;
@@ -6660,7 +6677,7 @@ export default {
             this.lastHistoryMd = md;
             this.historyDirty = false;
             try {
-                await pushNoteHistory(id, {
+                await this.historyApi.push(id, {
                     title: (override && override.title) || this.title,
                     content: md,
                     version: (override && override.version) || this.version,
@@ -6688,7 +6705,7 @@ export default {
             this.lastHistoryMd = md;
             this.historyDirty = false;
             try {
-                pushNoteHistory(id, { title: this.title, content: md, version: this.version });
+                this.historyApi.push(id, { title: this.title, content: md, version: this.version });
             } catch (e) {
                 /* 忽略 */
             }
@@ -8854,10 +8871,53 @@ export default {
                 const sel = v.state.selection;
                 const expire = now() - this._imeCommitAt > 600;
                 /*
-                 * 只处理「正好选中一个标点」的情况：这是上屏残留的特征。
-                 * 折叠光标（正常情况）什么都不做；选中多个字符是用户的选择，也不动。
+                 * v1.4.2-2（需求：任务列表子级行里打中文标点，光标还是跑到标点左边）
+                 *
+                 * 任务项的结构是 <li><label/><div><p>正文</p></div></li>。输入法提交标点时，
+                 * Chromium 有时把残留的 DOM 选区停在外层 <div> 上，ProseMirror 同步出来的
+                 * 是「整个任务项」的节点选区（长度 > 1），不是「一个标点」的文本选区 ——
+                 * 下面那条 `sel.to - sel.from === 1` 直接不成立，于是什么都不做，
+                 * 光标就留在标点左侧、下一次输入还会把标点顶掉。
+                 *
+                 * 修法：先看**真实的 DOM 选区**。只要它恰好选中一个标点，就用它的两个端点
+                 * 反查文档位置（取较大值 = 字符右侧），把 state 收成折叠光标。
+                 * 状态侧那条判断保留在后面兜底 —— DOM 选区已经被吞掉的情况还得靠它。
                  */
-                if (!sel.empty && sel.to - sel.from === 1) {
+                let collapseTo = -1;
+                if (!expire && typeof window !== 'undefined' && window.getSelection) {
+                    const ds = window.getSelection();
+                    /* 两个端点分开取：元素节点做锚点时 posAtDOM 可能直接抛（或者返回 -1），
+                       不能因为一边失败就整段放弃 —— 另一边（通常是文本节点）往往是对的。 */
+                    const posOf = (node, off) => {
+                        try {
+                            const p = v.posAtDOM(node, off);
+                            return Number.isFinite(p) && p >= 0 ? p : -1;
+                        } catch (e) {
+                            return -1;
+                        }
+                    };
+                    try {
+                        if (ds && !ds.isCollapsed && ds.rangeCount && v.dom.contains(ds.anchorNode)) {
+                            const pickedDom = String(ds);
+                            if (pickedDom && IME_PUNCT_RE.test(pickedDom)) {
+                                const pa = posOf(ds.anchorNode, ds.anchorOffset);
+                                const pb = posOf(ds.focusNode, ds.focusOffset);
+                                /* 反向选择时 anchor 在后、focus 在前，取较大值才是字符右侧 */
+                                const p = Math.max(pa, pb);
+                                if (p >= 0) collapseTo = p;
+                            }
+                        }
+                    } catch (e) {
+                        collapseTo = -1;
+                    }
+                }
+                if (collapseTo >= 0) {
+                    try {
+                        v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, collapseTo)));
+                    } catch (e) {
+                        /* 位置失效就放弃，不影响正文 */
+                    }
+                } else if (!sel.empty && sel.to - sel.from === 1) {
                     const picked = v.state.doc.textBetween(sel.from, sel.to, '\n', '\n');
                     if (picked && IME_PUNCT_RE.test(picked) && !expire) {
                         try {
@@ -12852,7 +12912,9 @@ export default {
 .me-hist-wrap {
     display: flex;
     gap: 12px;
-    height: 100%;
+    /* v1.4.2-2：改 flex 占位，别再写死 100%（移动端会连下拉框一起超出去） */
+    flex: 1 1 auto;
+    height: auto;
     min-height: 0;
 }
 .me-hist-wrap.is-mobile {
@@ -12923,6 +12985,9 @@ export default {
     flex: 1 1 auto;
     min-height: 0;
     overflow: auto;
+    /* v1.4.2-2：历史正文里常有整串数字 / 长 URL，兜住横向溢出，别被弹窗边缘切掉 */
+    overflow-wrap: anywhere;
+    word-break: break-word;
     padding: 8px 10px;
     border: 1px solid var(--el-border-color-lighter);
     border-radius: 8px;
@@ -15876,6 +15941,15 @@ html:not(.dark) .me-preview :deep(.gh-tabs) {
     flex: 1 1 auto;
     min-height: 0;
     height: auto;
+    /*
+     * v1.4.2-2（修「历史版本显示异常」）：
+     * body 只设了 overflow:hidden，自己却不是 flex 容器；里面 .me-hist-wrap
+     * 又写死 height:100% —— 移动端上面还压着一行下拉框，两者相加超出 body 高度，
+     * 多出来的 30 多像素被直接裁掉：预览最后一段看不见、也滚不到。
+     * 改成纵向 flex 后，下拉框按内容占位、下面那条 flex:1 自己分配剩余高度。
+     */
+    display: flex;
+    flex-direction: column;
     padding-top: 8px;
     padding-bottom: 8px;
     box-sizing: border-box;

@@ -28,20 +28,20 @@ export const DEFAULT_TYPE_ICON = {
 };
 
 /** 节点设置默认值（与后端 DEFAULT_NODE_SETTINGS 逐字段对齐）
- * v1.3.9.2（需求）：初始默认值按参考图落定 —— 行高 30、显示关系线、
- * 目录节点用 book-bookmark，各类型页依次 file-lines / heart / feather-pointed / lightbulb，
- * 模板留空走默认图标。 */
+ * v1.4.2-2（需求）：按新的参考图再对一次 —— 行高 32、显示关系线、
+ * 目录节点用「默认图标」（空串 = folder-open），各类型页依次
+ * edit / heart / feather-pointed / lightbulb，模板留空走默认图标。 */
 export const DEFAULT_NODE_SETTINGS = {
-    rowHeight: 30,
+    rowHeight: 32,
     /** v1.4.1.12（需求）：节点字号（px），默认与原来的 13px 一致 */
     fontSize: 13,
     showLines: true,
     /** v1.4.1.1：点目录节点只展开一级（关 = 点节点直接打开这篇记事） */
     clickFolderExpand: false,
     /** 目录节点（含下级）的图标；空串 = 用默认文件夹 */
-    folderIcon: 'book-bookmark',
+    folderIcon: '',
     /** 各类型「页」的图标；空串 = 用 DEFAULT_TYPE_ICON 对应值 */
-    typeIcons: { note: 'file-lines', diary: 'heart', journal: 'feather-pointed', inspiration: 'lightbulb', template: '' },
+    typeIcons: { note: 'edit', diary: 'heart', journal: 'feather-pointed', inspiration: 'lightbulb', template: '' },
 };
 
 /**

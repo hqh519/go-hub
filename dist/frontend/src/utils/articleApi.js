@@ -141,6 +141,35 @@ export async function purgeArticle(id) {
   return unwrap(res);
 }
 
+/*
+ * ── 历史快照（v1.4.2-2） ──
+ * 与 memoApi 的同名接口一一对应，差别是 payload 里多了 `tabs`：
+ * 文章 / 待办的正文真源是多页签，只存当前页会让「恢复」丢掉其它页签。
+ */
+export async function pushArticleHistory(id, payload = {}) {
+  const res = await axios.post(`/api/article/${encodeURIComponent(id)}/history`, { ...payload, instanceId: inst() });
+  return unwrap(res);
+}
+
+export async function fetchArticleHistory(id) {
+  const res = await axios.get(`/api/article/${encodeURIComponent(id)}/history`, { params: { instanceId: inst() } });
+  return unwrap(res);
+}
+
+export async function fetchArticleHistoryItem(id, hid) {
+  const res = await axios.get(`/api/article/${encodeURIComponent(id)}/history/${encodeURIComponent(hid)}`, {
+    params: { instanceId: inst() },
+  });
+  return unwrap(res);
+}
+
+export async function restoreArticleHistory(id, hid) {
+  const res = await axios.post(`/api/article/${encodeURIComponent(id)}/history/${encodeURIComponent(hid)}/restore`, {
+    instanceId: inst(),
+  });
+  return unwrap(res);
+}
+
 /**
  * 给 MemoEditor 用的适配器（v1.4.0）。
  *

@@ -26,12 +26,12 @@ const ROOT_DOC_TYPE = {
     模板: 'template',
 };
 const DEFAULT_NODE_SETTINGS = {
-    rowHeight: 30,
+    rowHeight: 32,
     fontSize: 13,
     showLines: true,
     clickFolderExpand: false,
-    folderIcon: 'book-bookmark',
-    typeIcons: { note: 'file-lines', diary: 'heart', journal: 'feather-pointed', inspiration: 'lightbulb', template: '' },
+    folderIcon: '',
+    typeIcons: { note: 'edit', diary: 'heart', journal: 'feather-pointed', inspiration: 'lightbulb', template: '' },
 };
 const LEGACY_SYSTEM_TITLES = ['笔记', '日记', '札记', '灵感'];
 function migratedKey(instanceId, viewer) {

@@ -43,6 +43,9 @@ function asInt(v: unknown, d = 0): number {
   return Number.isFinite(n) ? Math.trunc(n) : d;
 }
 
+/** v1.4.2-2：每篇内容最多保留多少条历史快照（与 note_histories 同一口径，超出删最旧） */
+const MAX_HISTORY = 100;
+
 function timeOf(v: unknown): number {
   if (!v) return 0;
   const t = v instanceof Date ? v.getTime() : new Date(String(v)).getTime();
@@ -69,6 +72,8 @@ export type ArticleListItem = {
   coverName: string;
   /** v1.4.1.1：待办截止时间（0 = 未设），列表据此算「剩几天 / 剩几时」 */
   dueAt: number;
+  /** v1.4.2-2：待办完成时间（0 = 未完成 / 旧数据未记） */
+  completedAt: number;
   /** v1.4.1.9：简介里出现的任务名与完成状态（仅待办、且简介来自任务名时非空） */
   excerptTasks: Array<{ name: string; done: boolean }>;
   createdAt: number;
@@ -98,6 +103,8 @@ export class ArticleService {
     author: true,
     /// v1.4.1.1：待办截止时间 —— 列表直接算「剩几天」，不必再查一次详情
     dueAt: true,
+    /// v1.4.2-2：待办完成时间（列表勾选时写入）
+    completedAt: true,
     createdAt: true,
     updatedAt: true,
     publishedAt: true,
@@ -367,23 +374,19 @@ export class ArticleService {
       ];
     }
 
-    const sortKey = String(input.sort || 'updated');
+    const sortKey = String(input.sort || (type === 'todo' ? 'default' : 'updated'));
+    /* 'default' 只对待办有意义（见下面的两段合并），文章按「最近更新」兜底 */
     const orderBy =
       sortKey === 'created'
         ? [{ createdAt: 'desc' as const }]
         : sortKey === 'title'
           ? [{ title: 'asc' as const }]
-          : [{ updatedAt: 'desc' as const }];
+          : sortKey === 'default'
+            ? [{ createdAt: 'desc' as const }]
+            : [{ updatedAt: 'desc' as const }];
 
-    const [total, rows, doneRows] = await Promise.all([
+    const [total, doneRows] = await Promise.all([
       prisma.article.count({ where: where as never }),
-      prisma.article.findMany({
-        where: where as never,
-        orderBy,
-        skip: (page - 1) * pageSize,
-        take: pageSize,
-        select: this.LIST_SELECT as never,
-      }),
       /*
        * v1.4.2（需求）：待办列表结尾显示「已完成 x 项 / 未完成 x 项」。
        * 统计的是**整份筛选结果**，不是当前这一页，所以不能在前端数 list；
@@ -403,6 +406,19 @@ export class ArticleService {
       const n = Number(g?._count?._all || 0);
       if (g.done) doneCount += n;
       else undoneCount += n;
+    }
+
+    let rows: Array<Record<string, unknown>>;
+    if (type === 'todo' && sortKey === 'default' && status !== 'deleted') {
+      rows = await this.listTodoDefault(where, page, pageSize, undoneCount, doneCount);
+    } else {
+      rows = (await prisma.article.findMany({
+        where: where as never,
+        orderBy,
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+        select: this.LIST_SELECT as never,
+      })) as Array<Record<string, unknown>>;
     }
 
     const ids = (rows as Array<{ id: string }>).map((r) => String(r.id));
@@ -471,6 +487,7 @@ export class ArticleService {
         coverFileId: String(r.coverFileId || ''),
         coverName: coverMap.get(String(r.coverFileId || '')) || '',
         dueAt: timeOf((r as { dueAt?: unknown }).dueAt),
+        completedAt: timeOf((r as { completedAt?: unknown }).completedAt),
         createdAt: timeOf(r.createdAt),
         updatedAt: timeOf(r.updatedAt),
         publishedAt: timeOf(r.publishedAt),
@@ -478,6 +495,97 @@ export class ArticleService {
     });
 
     return { type, list, total, doneCount, undoneCount, page, pageSize, hasMore: page * pageSize < total };
+  }
+
+  /**
+   * v1.4.2-2（需求）：待办列表的默认排序。
+   *
+   * 规则（两段拼成一份全局有序序列）：
+   *   1) 未完成在前，已完成在后；
+   *   2) 未完成里：设了截止时间的按「剩余时间」升序（剩得最少的排最前），
+   *      没设截止时间的排在它们后面、按创建时间倒序；
+   *   3) 已完成里：按创建时间升序（老完成的排前面）。
+   *
+   * 两个实现上的取舍：
+   *   · **为什么两段查询**：两个分组要的次级排序方向相反（未完成按 createdAt DESC、
+   *     已完成按 createdAt ASC），单条 orderBy 只能给一个方向；又不想为它写裸 SQL ——
+   *     where 由分类 / 状态 / 搜索 / 子目录动态拼出来，改成字符串拼接等于把注入面重开。
+   *   · **为什么未完成段在内存里排**：「剩余时间」= dueAt − publishedAt（与列表上那枚
+   *     「剩 x 天」完全同一个口径，见 ArticleListPanel.dueLeft），它是两列相减，
+   *     Prisma 的 orderBy 表达不了。所以只取 id + 三个时间列（不是整行，几百字节），
+   *     排完再按 id 回表取当页的详情。数据量是「一个人的待办」，这点开销可以忽略；
+   *     换成按 dueAt 直接排会快一点，但会出现「剩 6 天排在剩 4 天前面」的自相矛盾。
+   * 分页按「全局下标」换算到两段里各自取，结果与单表连续分页完全等价。
+   */
+  private async listTodoDefault(
+    where: Record<string, unknown>,
+    page: number,
+    pageSize: number,
+    undoneTotal: number,
+    doneTotal: number,
+  ): Promise<Array<Record<string, unknown>>> {
+    const skip = (page - 1) * pageSize;
+    const undoneWhere = { ...where, done: false };
+    const doneWhere = { ...where, done: true };
+
+    /** 按给定 id 顺序回表取整行（findMany 不保证顺序，这里自己重排） */
+    const rowsByIds = async (ids: string[]) => {
+      if (!ids.length) return [] as Array<Record<string, unknown>>;
+      const rows = (await prisma.article.findMany({
+        where: { id: { in: ids } } as never,
+        select: this.LIST_SELECT as never,
+      })) as Array<Record<string, unknown>>;
+      const map = new Map(rows.map((r) => [String(r.id), r]));
+      return ids.map((id) => map.get(id)).filter(Boolean) as Array<Record<string, unknown>>;
+    };
+    /** 已完成段：一条 orderBy 就够，直接按 createdAt 升序分页 */
+    const doneIds = async (s: number, t: number) => {
+      const rows = await prisma.article.findMany({
+        where: doneWhere as never,
+        orderBy: [{ createdAt: 'asc' as const }],
+        skip: s,
+        take: t,
+        select: { id: true },
+      });
+      return (rows as Array<{ id: string }>).map((r) => String(r.id));
+    };
+    /** 未完成段：按「剩余时间」升序（无截止的排后面），同分再按创建时间倒序 */
+    const undoneIds = async (s: number, t: number) => {
+      const rows = await prisma.article.findMany({
+        where: undoneWhere as never,
+        select: { id: true, dueAt: true, publishedAt: true, createdAt: true },
+      });
+      const base = (r: { publishedAt: Date | null; createdAt: Date }) => (r.publishedAt || r.createdAt).getTime();
+      const left = (r: { dueAt: Date | null; publishedAt: Date | null; createdAt: Date }) =>
+        r.dueAt ? r.dueAt.getTime() - base(r) : Number.POSITIVE_INFINITY;
+      (rows as Array<{ id: string; dueAt: Date | null; publishedAt: Date | null; createdAt: Date }>).sort((a, b) => {
+        /*
+         * 注意判 NaN 而不是判 isFinite：Infinity - 有限值 得到的 ±Infinity 是**有效**比较结果
+         * （没截止的自然排到后面），只有 Infinity - Infinity 才是 NaN ——
+         * 那种情况才落到 createdAt 比较。写成 isFinite 会把「有没有截止」这一维整个丢掉。
+         */
+        const d = left(a) - left(b);
+        if (!Number.isNaN(d) && d !== 0) return d;
+        return b.createdAt.getTime() - a.createdAt.getTime();
+      });
+      return (rows as Array<{ id: string }>).slice(s, s + t).map((r) => String(r.id));
+    };
+
+    /* 整页都落在未完成段 */
+    if (skip + pageSize <= undoneTotal) {
+      return rowsByIds(await undoneIds(skip, pageSize));
+    }
+    /* 这一页已经进入已完成段 */
+    if (skip >= undoneTotal) {
+      return rowsByIds(await doneIds(skip - undoneTotal, pageSize));
+    }
+    /* 跨两段：先把未完成段的尾巴取完，再从已完成段开头补齐 */
+    const tail = await rowsByIds(await undoneIds(skip, undoneTotal - skip));
+    const rest = pageSize - tail.length;
+    if (rest > 0 && doneTotal > 0) {
+      tail.push(...(await rowsByIds(await doneIds(0, rest))));
+    }
+    return tail;
   }
 
   async getArticle(viewer: string, instanceId: string, id: string) {
@@ -670,7 +778,17 @@ export class ArticleService {
       }
       data.folderId = fid;
     }
-    if (input.done !== undefined) data.done = !!input.done;
+    /*
+     * v1.4.2-2（需求）：待办「完成时间」。
+     * done 与 completedAt 是一对：勾上写当前时间，取消勾清空，再次勾上重新写。
+     * 只认「值真的变了」——列表每次点勾都会把 done 传上来，值相同时不该刷新时间。
+     * 正文任务项不再反推 done（见 saveTabs），所以这两个字段只在人工勾选时变。
+     */
+    if (input.done !== undefined) {
+      const nextDone = !!input.done;
+      data.done = nextDone;
+      if (nextDone !== !!row.done) data.completedAt = nextDone ? new Date() : null;
+    }
     /* v1.4.1.1：心情 / 天气（与笔记同一套 key / 名称，只有传了才写） */
     if (input.mood !== undefined) data.mood = String(input.mood ?? '').slice(0, 40);
     if (input.moodName !== undefined) data.moodName = String(input.moodName ?? '').slice(0, 60);
@@ -816,8 +934,13 @@ export class ArticleService {
           wordCount,
           todoTotal,
           todoDone,
-          // 待办全部勾完时自动把整篇标成已完成，用户手动取消则不会被这里清除
-          done: row.type === 'todo' && todoTotal > 0 && todoDone >= todoTotal ? true : !!row.done,
+          /*
+           * v1.4.2-2（需求）：正文任务项**不再反推**整篇的 done。
+           * 原来「全部勾完 → 自动把待办标成完成」，于是用户在编辑页勾完最后一项，
+           * 列表里的勾选框会自己亮起来，和他在列表上的手动勾选互相打架。
+           * 现在 done 是纯人工标记，只由 updateArticle 写（那里同时维护 completedAt）。
+           * todoTotal / todoDone 仍照常统计 —— 列表的完成率圆环还要用。
+           */
           version: asInt(row.version, 1) + 1,
         },
       });
@@ -841,6 +964,218 @@ export class ArticleService {
       version: asInt(fresh?.version, 1),
       updatedAt: timeOf(fresh?.updatedAt),
       done: !!fresh?.done,
+    };
+  }
+
+  // ==========================================================
+  //  历史快照（v1.4.2-2）
+  //  ----------------------------------------------------------
+  //  与 note_histories 同一套策略（定时压、内容相同跳过、每篇留最近 100 条），
+  //  区别是文章 / 待办的正文真源在 article_tabs：只存当前页的 markdown
+  //  会让「恢复」把别的页签丢掉，所以整份页签快照进 tabs（JSON）。
+  // ==========================================================
+
+  /** 历史里的 tabs 列是 JSON 字符串，解析失败一律按空数组（坏一行不该让整页 500） */
+  private parseHistoryTabs(raw: unknown): unknown {
+    try {
+      const v = JSON.parse(String(raw || '[]'));
+      return Array.isArray(v) ? v : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  /** 归一化历史里的页签快照：只留 title / content / sort，丢掉运行时的 id */
+  private normHistoryTabs(raw: unknown): Array<{ title: string; content: string; sort: number }> {
+    const arr = Array.isArray(raw) ? raw : [];
+    return arr.slice(0, MAX_ARTICLE_TABS).map((t, i) => {
+      const o = (t || {}) as Record<string, unknown>;
+      return {
+        title: String(o.title ?? '').trim().slice(0, MAX_TAB_TITLE) || `页签 ${i + 1}`,
+        content: String(o.content ?? '').slice(0, MAX_TAB_CONTENT),
+        sort: i * 10,
+      };
+    });
+  }
+
+  /**
+   * 追加一条历史快照。
+   *
+   * 与最近一条**页签全量**相同就跳过 —— 定时器每 3 分钟一次，
+   * 用户没改内容时不该往库里堆重复行。
+   * 全部页签都为空也不记（新建后还没写东西）。
+   */
+  async pushHistory(
+    viewer: string,
+    instanceId: string,
+    id: string,
+    input: { title?: unknown; content?: unknown; tabs?: unknown; version?: unknown } = {},
+  ) {
+    const row = await prisma.article.findFirst({
+      where: { id, author: viewer, instanceId },
+      select: {
+        id: true,
+        type: true,
+        title: true,
+        version: true,
+        tabs: { orderBy: [{ sort: 'asc' }, { createdAt: 'asc' }], select: { title: true, content: true, sort: true } },
+      },
+    });
+    if (!row) return { error: '内容不存在' };
+
+    const tabs = this.normHistoryTabs(Array.isArray(input.tabs) ? input.tabs : row.tabs);
+    if (!tabs.some((t) => String(t.content || '').trim())) return { ok: true, skipped: true };
+    const tabsJson = JSON.stringify(tabs);
+
+    const last = await prisma.articleHistory.findFirst({
+      where: { articleId: id },
+      orderBy: { createdAt: 'desc' },
+      select: { tabs: true },
+    });
+    if (last && String(last.tabs || '') === tabsJson) return { ok: true, skipped: true };
+
+    const preview = String(input.content ?? tabs[0]?.content ?? '');
+    const created = await prisma.articleHistory.create({
+      data: {
+        articleId: id,
+        title: String(input.title ?? row.title ?? '').slice(0, MAX_ARTICLE_TITLE),
+        tabs: tabsJson,
+        content: preview,
+        charCount: countArticleWords(tabs.map((t) => t.content).join('\n')),
+        version: asInt(input.version, asInt(row.version, 1)),
+        author: viewer,
+        instanceId,
+      },
+    });
+
+    const overflow = await prisma.articleHistory.findMany({
+      where: { articleId: id },
+      orderBy: { createdAt: 'desc' },
+      skip: MAX_HISTORY,
+      select: { id: true },
+    });
+    if (overflow.length) {
+      await prisma.articleHistory.deleteMany({ where: { id: { in: overflow.map((o) => o.id) } } });
+    }
+    return { id: created.id, createdAt: timeOf(created.createdAt) };
+  }
+
+  /** 历史列表（不含正文，列表只要时间 / 字数 / 版本） */
+  async listHistory(viewer: string, instanceId: string, id: string) {
+    const row = await prisma.article.findFirst({ where: { id, author: viewer, instanceId }, select: { id: true } });
+    if (!row) return { error: '内容不存在' };
+    const rows = await prisma.articleHistory.findMany({
+      where: { articleId: id },
+      orderBy: { createdAt: 'desc' },
+      take: MAX_HISTORY,
+      select: { id: true, title: true, charCount: true, version: true, createdAt: true },
+    });
+    return {
+      items: rows.map((r) => ({
+        id: r.id,
+        title: r.title,
+        charCount: r.charCount,
+        version: r.version,
+        createdAt: timeOf(r.createdAt),
+      })),
+      max: MAX_HISTORY,
+    };
+  }
+
+  /** 单条快照详情（含页签全量，点开某一条时用） */
+  async getHistory(viewer: string, instanceId: string, id: string, hid: string) {
+    const row = await prisma.article.findFirst({ where: { id, author: viewer, instanceId }, select: { id: true } });
+    if (!row) return { error: '内容不存在' };
+    const h = await prisma.articleHistory.findFirst({ where: { id: hid, articleId: id } });
+    if (!h) return { error: '历史记录不存在（可能已被更早的记录挤出保留范围）' };
+    return {
+      id: h.id,
+      title: h.title,
+      content: h.content,
+      tabs: this.parseHistoryTabs(h.tabs),
+      charCount: h.charCount,
+      version: h.version,
+      createdAt: timeOf(h.createdAt),
+    };
+  }
+
+  /**
+   * 用某一版历史覆盖当前内容。
+   *
+   * 恢复本身也要能撤回 —— 先把**当前**页签压一条历史再覆盖。
+   * 覆盖走「先删后建」而不是 upsert：快照里没有 id，历史版本可能是页签增删之前的形态，
+   * 按 id 对齐只会留下一堆本该删掉的旧页签。
+   */
+  async restoreHistory(viewer: string, instanceId: string, id: string, hid: string) {
+    const row = await prisma.article.findFirst({
+      where: { id, author: viewer, instanceId },
+      select: {
+        id: true,
+        title: true,
+        version: true,
+        type: true,
+        tabs: { orderBy: [{ sort: 'asc' }, { createdAt: 'asc' }], select: { title: true, content: true, sort: true } },
+      },
+    });
+    if (!row) return { error: '内容不存在' };
+    const h = await prisma.articleHistory.findFirst({ where: { id: hid, articleId: id } });
+    if (!h) return { error: '历史记录不存在' };
+
+    const snap = this.normHistoryTabs(this.parseHistoryTabs(h.tabs));
+    if (!snap.length) return { error: '这一版历史没有可恢复的正文' };
+
+    /* 先存当前，恢复也能再恢复回来 */
+    await this.pushHistory(viewer, instanceId, id, {
+      title: row.title,
+      tabs: row.tabs,
+      content: row.tabs[0]?.content || '',
+    });
+
+    const next = await prisma.$transaction(async (tx) => {
+      await tx.articleTab.deleteMany({ where: { articleId: id } });
+      let wordCount = 0;
+      let todoTotal = 0;
+      let todoDone = 0;
+      for (let i = 0; i < snap.length; i += 1) {
+        const t = snap[i];
+        const stat = countTodoTasks(t.content);
+        const wc = countArticleWords(t.content);
+        wordCount += wc;
+        todoTotal += stat.total;
+        todoDone += stat.done;
+        await tx.articleTab.create({
+          data: {
+            articleId: id,
+            title: t.title,
+            content: t.content,
+            sort: i * 10,
+            todoTotal: stat.total,
+            todoDone: stat.done,
+            wordCount: wc,
+          },
+        });
+      }
+      return tx.article.update({
+        where: { id },
+        data: {
+          content: snap[0].content,
+          title: h.title || String(row.title || ''),
+          wordCount,
+          todoTotal,
+          todoDone,
+          version: asInt(row.version, 1) + 1,
+        },
+        select: { version: true, updatedAt: true, done: true },
+      });
+    });
+
+    appLog.info('article', `${row.type === 'todo' ? '待办' : '文章'} ${id} 恢复到历史 ${hid}`);
+    return {
+      version: asInt(next.version, 1),
+      title: h.title || '',
+      tabs: snap,
+      done: !!next.done,
+      updatedAt: timeOf(next.updatedAt),
     };
   }
 
@@ -919,6 +1254,8 @@ export class ArticleService {
   async purgeArticle(viewer: string, instanceId: string, id: string) {
     const row = await prisma.article.findFirst({ where: { id, author: viewer, instanceId } });
     if (!row) return { error: '文章不存在' as string };
+    /* v1.4.2-2：历史表没有外键（与 note_histories 一致），彻底删除时手动清干净 */
+    await prisma.articleHistory.deleteMany({ where: { articleId: id } });
     await prisma.article.delete({ where: { id } });
     appLog.info('article', `彻底删除文章 ${id}（${row.title || '无标题'}）`);
     return { ok: true };

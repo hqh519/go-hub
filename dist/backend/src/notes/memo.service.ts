@@ -98,19 +98,20 @@ const ROOT_DOC_TYPE: Record<string, MemoNodeType> = {
 
 /** 节点设置（行高 / 关系线 / 图标）的默认值 */
 /**
- * v1.3.9.2：初始默认值按需求参考图落定 —— 行高 30、显示关系线、
- * 目录节点 book-bookmark，各类型页 file-lines / heart / feather-pointed / lightbulb，
- * 模板留空走默认图标。前端 utils/memoNodeSettings.js 保持逐字段一致。
+ * v1.4.2-2：初始默认值按最新参考图再对一次 —— 行高 32、显示关系线、
+ * 目录节点用「默认图标」（空串 = folder-open），各类型页依次
+ * edit / heart / feather-pointed / lightbulb，模板留空走默认图标。
+ * 前端 utils/memoNodeSettings.js 保持逐字段一致。
  */
 const DEFAULT_NODE_SETTINGS = {
-  rowHeight: 30,
+  rowHeight: 32,
   /** v1.4.1.12（需求）：节点字号（节点名称的字号，px）—— 与树里原来的 13px 一致 */
   fontSize: 13,
   showLines: true,
   /** v1.4.1.1：点目录节点只展开一级（关 = 点节点直接打开这篇记事） */
   clickFolderExpand: false,
-  folderIcon: 'book-bookmark',
-  typeIcons: { note: 'file-lines', diary: 'heart', journal: 'feather-pointed', inspiration: 'lightbulb', template: '' } as Record<string, string>,
+  folderIcon: '',
+  typeIcons: { note: 'edit', diary: 'heart', journal: 'feather-pointed', inspiration: 'lightbulb', template: '' } as Record<string, string>,
 };
 
 /** 旧版 4 个固定节点的标题（迁移时补「模板」用） */

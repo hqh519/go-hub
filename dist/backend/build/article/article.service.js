@@ -19,6 +19,7 @@ function asInt(v, d = 0) {
     const n = Number(v);
     return Number.isFinite(n) ? Math.trunc(n) : d;
 }
+const MAX_HISTORY = 100;
 function timeOf(v) {
     if (!v)
         return 0;
@@ -44,6 +45,7 @@ let ArticleService = class ArticleService {
         coverFileId: true,
         author: true,
         dueAt: true,
+        completedAt: true,
         createdAt: true,
         updatedAt: true,
         publishedAt: true,
@@ -259,21 +261,16 @@ let ArticleService = class ArticleService {
                 { content: { contains: search, mode: 'insensitive' } },
             ];
         }
-        const sortKey = String(input.sort || 'updated');
+        const sortKey = String(input.sort || (type === 'todo' ? 'default' : 'updated'));
         const orderBy = sortKey === 'created'
             ? [{ createdAt: 'desc' }]
             : sortKey === 'title'
                 ? [{ title: 'asc' }]
-                : [{ updatedAt: 'desc' }];
-        const [total, rows, doneRows] = await Promise.all([
+                : sortKey === 'default'
+                    ? [{ createdAt: 'desc' }]
+                    : [{ updatedAt: 'desc' }];
+        const [total, doneRows] = await Promise.all([
             prisma_1.prisma.article.count({ where: where }),
-            prisma_1.prisma.article.findMany({
-                where: where,
-                orderBy,
-                skip: (page - 1) * pageSize,
-                take: pageSize,
-                select: this.LIST_SELECT,
-            }),
             type === 'todo'
                 ? prisma_1.prisma.article.groupBy({
                     by: ['done'],
@@ -290,6 +287,19 @@ let ArticleService = class ArticleService {
                 doneCount += n;
             else
                 undoneCount += n;
+        }
+        let rows;
+        if (type === 'todo' && sortKey === 'default' && status !== 'deleted') {
+            rows = await this.listTodoDefault(where, page, pageSize, undoneCount, doneCount);
+        }
+        else {
+            rows = (await prisma_1.prisma.article.findMany({
+                where: where,
+                orderBy,
+                skip: (page - 1) * pageSize,
+                take: pageSize,
+                select: this.LIST_SELECT,
+            }));
         }
         const ids = rows.map((r) => String(r.id));
         const [tagLinks, folders, covers] = await Promise.all([
@@ -348,12 +358,65 @@ let ArticleService = class ArticleService {
                 coverFileId: String(r.coverFileId || ''),
                 coverName: coverMap.get(String(r.coverFileId || '')) || '',
                 dueAt: timeOf(r.dueAt),
+                completedAt: timeOf(r.completedAt),
                 createdAt: timeOf(r.createdAt),
                 updatedAt: timeOf(r.updatedAt),
                 publishedAt: timeOf(r.publishedAt),
             };
         });
         return { type, list, total, doneCount, undoneCount, page, pageSize, hasMore: page * pageSize < total };
+    }
+    async listTodoDefault(where, page, pageSize, undoneTotal, doneTotal) {
+        const skip = (page - 1) * pageSize;
+        const undoneWhere = { ...where, done: false };
+        const doneWhere = { ...where, done: true };
+        const rowsByIds = async (ids) => {
+            if (!ids.length)
+                return [];
+            const rows = (await prisma_1.prisma.article.findMany({
+                where: { id: { in: ids } },
+                select: this.LIST_SELECT,
+            }));
+            const map = new Map(rows.map((r) => [String(r.id), r]));
+            return ids.map((id) => map.get(id)).filter(Boolean);
+        };
+        const doneIds = async (s, t) => {
+            const rows = await prisma_1.prisma.article.findMany({
+                where: doneWhere,
+                orderBy: [{ createdAt: 'asc' }],
+                skip: s,
+                take: t,
+                select: { id: true },
+            });
+            return rows.map((r) => String(r.id));
+        };
+        const undoneIds = async (s, t) => {
+            const rows = await prisma_1.prisma.article.findMany({
+                where: undoneWhere,
+                select: { id: true, dueAt: true, publishedAt: true, createdAt: true },
+            });
+            const base = (r) => (r.publishedAt || r.createdAt).getTime();
+            const left = (r) => r.dueAt ? r.dueAt.getTime() - base(r) : Number.POSITIVE_INFINITY;
+            rows.sort((a, b) => {
+                const d = left(a) - left(b);
+                if (!Number.isNaN(d) && d !== 0)
+                    return d;
+                return b.createdAt.getTime() - a.createdAt.getTime();
+            });
+            return rows.slice(s, s + t).map((r) => String(r.id));
+        };
+        if (skip + pageSize <= undoneTotal) {
+            return rowsByIds(await undoneIds(skip, pageSize));
+        }
+        if (skip >= undoneTotal) {
+            return rowsByIds(await doneIds(skip - undoneTotal, pageSize));
+        }
+        const tail = await rowsByIds(await undoneIds(skip, undoneTotal - skip));
+        const rest = pageSize - tail.length;
+        if (rest > 0 && doneTotal > 0) {
+            tail.push(...(await rowsByIds(await doneIds(0, rest))));
+        }
+        return tail;
     }
     async getArticle(viewer, instanceId, id) {
         const row = await prisma_1.prisma.article.findFirst({
@@ -497,8 +560,12 @@ let ArticleService = class ArticleService {
             }
             data.folderId = fid;
         }
-        if (input.done !== undefined)
-            data.done = !!input.done;
+        if (input.done !== undefined) {
+            const nextDone = !!input.done;
+            data.done = nextDone;
+            if (nextDone !== !!row.done)
+                data.completedAt = nextDone ? new Date() : null;
+        }
         if (input.mood !== undefined)
             data.mood = String(input.mood ?? '').slice(0, 40);
         if (input.moodName !== undefined)
@@ -629,7 +696,6 @@ let ArticleService = class ArticleService {
                     wordCount,
                     todoTotal,
                     todoDone,
-                    done: row.type === 'todo' && todoTotal > 0 && todoDone >= todoTotal ? true : !!row.done,
                     version: asInt(row.version, 1) + 1,
                 },
             });
@@ -652,6 +718,182 @@ let ArticleService = class ArticleService {
             version: asInt(fresh?.version, 1),
             updatedAt: timeOf(fresh?.updatedAt),
             done: !!fresh?.done,
+        };
+    }
+    parseHistoryTabs(raw) {
+        try {
+            const v = JSON.parse(String(raw || '[]'));
+            return Array.isArray(v) ? v : [];
+        }
+        catch (e) {
+            return [];
+        }
+    }
+    normHistoryTabs(raw) {
+        const arr = Array.isArray(raw) ? raw : [];
+        return arr.slice(0, article_util_1.MAX_ARTICLE_TABS).map((t, i) => {
+            const o = (t || {});
+            return {
+                title: String(o.title ?? '').trim().slice(0, article_util_1.MAX_TAB_TITLE) || `页签 ${i + 1}`,
+                content: String(o.content ?? '').slice(0, article_util_1.MAX_TAB_CONTENT),
+                sort: i * 10,
+            };
+        });
+    }
+    async pushHistory(viewer, instanceId, id, input = {}) {
+        const row = await prisma_1.prisma.article.findFirst({
+            where: { id, author: viewer, instanceId },
+            select: {
+                id: true,
+                type: true,
+                title: true,
+                version: true,
+                tabs: { orderBy: [{ sort: 'asc' }, { createdAt: 'asc' }], select: { title: true, content: true, sort: true } },
+            },
+        });
+        if (!row)
+            return { error: '内容不存在' };
+        const tabs = this.normHistoryTabs(Array.isArray(input.tabs) ? input.tabs : row.tabs);
+        if (!tabs.some((t) => String(t.content || '').trim()))
+            return { ok: true, skipped: true };
+        const tabsJson = JSON.stringify(tabs);
+        const last = await prisma_1.prisma.articleHistory.findFirst({
+            where: { articleId: id },
+            orderBy: { createdAt: 'desc' },
+            select: { tabs: true },
+        });
+        if (last && String(last.tabs || '') === tabsJson)
+            return { ok: true, skipped: true };
+        const preview = String(input.content ?? tabs[0]?.content ?? '');
+        const created = await prisma_1.prisma.articleHistory.create({
+            data: {
+                articleId: id,
+                title: String(input.title ?? row.title ?? '').slice(0, article_util_1.MAX_ARTICLE_TITLE),
+                tabs: tabsJson,
+                content: preview,
+                charCount: (0, article_util_1.countArticleWords)(tabs.map((t) => t.content).join('\n')),
+                version: asInt(input.version, asInt(row.version, 1)),
+                author: viewer,
+                instanceId,
+            },
+        });
+        const overflow = await prisma_1.prisma.articleHistory.findMany({
+            where: { articleId: id },
+            orderBy: { createdAt: 'desc' },
+            skip: MAX_HISTORY,
+            select: { id: true },
+        });
+        if (overflow.length) {
+            await prisma_1.prisma.articleHistory.deleteMany({ where: { id: { in: overflow.map((o) => o.id) } } });
+        }
+        return { id: created.id, createdAt: timeOf(created.createdAt) };
+    }
+    async listHistory(viewer, instanceId, id) {
+        const row = await prisma_1.prisma.article.findFirst({ where: { id, author: viewer, instanceId }, select: { id: true } });
+        if (!row)
+            return { error: '内容不存在' };
+        const rows = await prisma_1.prisma.articleHistory.findMany({
+            where: { articleId: id },
+            orderBy: { createdAt: 'desc' },
+            take: MAX_HISTORY,
+            select: { id: true, title: true, charCount: true, version: true, createdAt: true },
+        });
+        return {
+            items: rows.map((r) => ({
+                id: r.id,
+                title: r.title,
+                charCount: r.charCount,
+                version: r.version,
+                createdAt: timeOf(r.createdAt),
+            })),
+            max: MAX_HISTORY,
+        };
+    }
+    async getHistory(viewer, instanceId, id, hid) {
+        const row = await prisma_1.prisma.article.findFirst({ where: { id, author: viewer, instanceId }, select: { id: true } });
+        if (!row)
+            return { error: '内容不存在' };
+        const h = await prisma_1.prisma.articleHistory.findFirst({ where: { id: hid, articleId: id } });
+        if (!h)
+            return { error: '历史记录不存在（可能已被更早的记录挤出保留范围）' };
+        return {
+            id: h.id,
+            title: h.title,
+            content: h.content,
+            tabs: this.parseHistoryTabs(h.tabs),
+            charCount: h.charCount,
+            version: h.version,
+            createdAt: timeOf(h.createdAt),
+        };
+    }
+    async restoreHistory(viewer, instanceId, id, hid) {
+        const row = await prisma_1.prisma.article.findFirst({
+            where: { id, author: viewer, instanceId },
+            select: {
+                id: true,
+                title: true,
+                version: true,
+                type: true,
+                tabs: { orderBy: [{ sort: 'asc' }, { createdAt: 'asc' }], select: { title: true, content: true, sort: true } },
+            },
+        });
+        if (!row)
+            return { error: '内容不存在' };
+        const h = await prisma_1.prisma.articleHistory.findFirst({ where: { id: hid, articleId: id } });
+        if (!h)
+            return { error: '历史记录不存在' };
+        const snap = this.normHistoryTabs(this.parseHistoryTabs(h.tabs));
+        if (!snap.length)
+            return { error: '这一版历史没有可恢复的正文' };
+        await this.pushHistory(viewer, instanceId, id, {
+            title: row.title,
+            tabs: row.tabs,
+            content: row.tabs[0]?.content || '',
+        });
+        const next = await prisma_1.prisma.$transaction(async (tx) => {
+            await tx.articleTab.deleteMany({ where: { articleId: id } });
+            let wordCount = 0;
+            let todoTotal = 0;
+            let todoDone = 0;
+            for (let i = 0; i < snap.length; i += 1) {
+                const t = snap[i];
+                const stat = (0, article_util_1.countTodoTasks)(t.content);
+                const wc = (0, article_util_1.countArticleWords)(t.content);
+                wordCount += wc;
+                todoTotal += stat.total;
+                todoDone += stat.done;
+                await tx.articleTab.create({
+                    data: {
+                        articleId: id,
+                        title: t.title,
+                        content: t.content,
+                        sort: i * 10,
+                        todoTotal: stat.total,
+                        todoDone: stat.done,
+                        wordCount: wc,
+                    },
+                });
+            }
+            return tx.article.update({
+                where: { id },
+                data: {
+                    content: snap[0].content,
+                    title: h.title || String(row.title || ''),
+                    wordCount,
+                    todoTotal,
+                    todoDone,
+                    version: asInt(row.version, 1) + 1,
+                },
+                select: { version: true, updatedAt: true, done: true },
+            });
+        });
+        app_log_1.appLog.info('article', `${row.type === 'todo' ? '待办' : '文章'} ${id} 恢复到历史 ${hid}`);
+        return {
+            version: asInt(next.version, 1),
+            title: h.title || '',
+            tabs: snap,
+            done: !!next.done,
+            updatedAt: timeOf(next.updatedAt),
         };
     }
     async tagCandidates(viewer, instanceId, typeRaw) {
@@ -719,6 +961,7 @@ let ArticleService = class ArticleService {
         const row = await prisma_1.prisma.article.findFirst({ where: { id, author: viewer, instanceId } });
         if (!row)
             return { error: '文章不存在' };
+        await prisma_1.prisma.articleHistory.deleteMany({ where: { articleId: id } });
         await prisma_1.prisma.article.delete({ where: { id } });
         app_log_1.appLog.info('article', `彻底删除文章 ${id}（${row.title || '无标题'}）`);
         return { ok: true };

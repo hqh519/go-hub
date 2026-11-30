@@ -3779,6 +3779,7 @@
     "statusAll": "All statuses",
     "statusDraft": "Draft",
     "statusPublished": "Published",
+    "sortDefault": "Default order",
     "sortUpdated": "Last updated",
     "sortCreated": "Last created",
     "sortTitle": "Title",

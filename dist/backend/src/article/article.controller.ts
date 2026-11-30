@@ -172,6 +172,59 @@ export class ArticleController {
     return { success: true, data };
   }
 
+  /*
+   * ── 历史快照（v1.4.2-2） ──
+   * 与 note_histories 同一套接口形态；静态段比 `:id` 长，Nest 会优先匹配更具体的路由，
+   * 为稳妥仍统一排在 `@Get(':id')` 之前。
+   */
+  @Post(':id/history')
+  async pushHistory(@Req() req: Request, @Param('id') id: string, @Body() body: Record<string, unknown>) {
+    const { viewer } = this.ctx(req);
+    const r = await this.article.pushHistory(viewer, String(body.instanceId ?? ''), id, {
+      title: body.title,
+      content: body.content,
+      tabs: body.tabs,
+      version: body.version,
+    });
+    this.unwrap(r as { error?: string });
+    return { success: true, data: r };
+  }
+
+  @Get(':id/history')
+  async listHistory(@Req() req: Request, @Param('id') id: string, @Query('instanceId') instanceId?: string) {
+    const { viewer } = this.ctx(req);
+    const r = await this.article.listHistory(viewer, instanceId || '', id);
+    this.unwrap(r as { error?: string });
+    return { success: true, data: r };
+  }
+
+  @Get(':id/history/:hid')
+  async getHistory(
+    @Req() req: Request,
+    @Param('id') id: string,
+    @Param('hid') hid: string,
+    @Query('instanceId') instanceId?: string,
+  ) {
+    const { viewer } = this.ctx(req);
+    const r = await this.article.getHistory(viewer, instanceId || '', id, hid);
+    this.unwrap(r as { error?: string });
+    return { success: true, data: r };
+  }
+
+  /** 用某一版历史覆盖当前内容（恢复前会把当前内容先存一条历史） */
+  @Post(':id/history/:hid/restore')
+  async restoreHistory(
+    @Req() req: Request,
+    @Param('id') id: string,
+    @Param('hid') hid: string,
+    @Body() body: Record<string, unknown>,
+  ) {
+    const { viewer } = this.ctx(req);
+    const r = await this.article.restoreHistory(viewer, String(body?.instanceId ?? ''), id, hid);
+    this.unwrap(r as { error?: string });
+    return { success: true, data: r };
+  }
+
   @Get(':id')
   async detail(@Req() req: Request, @Param('id') id: string, @Query('instanceId') instanceId?: string) {
     const { viewer } = this.ctx(req);

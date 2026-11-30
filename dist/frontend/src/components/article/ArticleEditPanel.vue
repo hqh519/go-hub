@@ -275,6 +275,10 @@ import {
     saveArticleTags,
     fetchArticleTagCandidates,
     deleteArticle,
+    pushArticleHistory,
+    fetchArticleHistory,
+    fetchArticleHistoryItem,
+    restoreArticleHistory,
     articleError,
 } from '@/utils/articleApi';
 import { DEFAULT_TOOLBAR_LINES } from '@/utils/memoEditorConfig';
@@ -474,11 +478,54 @@ export default {
                  */
                 locationType: this.type,
                 /*
-                 * v1.4.1.1（需求）：待办的标题栏要显示「历史版本」。
-                 * 文章没有历史表，点开是空列表（接口 404 已被 loadHistory 吞掉），
-                 * 所以只在待办里放出来，避免文章页多一个点了没反应的按钮。
+                 * v1.4.2-2（需求）：文章也开放历史版本。
+                 * 待办之前挂在这条口子上但后端没有对应表，点了只有空列表 ——
+                 * 现在两边都落到 article_histories（快照带整份页签）。
                  */
-                history: this.type === 'todo',
+                history: true,
+                /*
+                 * 历史快照四件套（v1.4.2-2）。
+                 * 与反链 / 标签的注入同一个约定：编辑器只传「这一篇的 id」，
+                 * 具体落到哪张表由这里决定。
+                 * push 时把**整份页签**一起递上去 —— 只存当前页会让「恢复」丢掉别的页签；
+                 * content 仍传当前页的 markdown，供预览用。
+                 */
+                pushHistory: (_id, payload = {}) => {
+                    /*
+                     * 切篇时编辑器可能带着「上一篇」的 id 来补压（MemoirEditor 的 override），
+                     * 而这里的 tabs 已经换成新篇的了 —— 拿新页签配旧 id 只会写脏数据。
+                     * 这种跨篇补压直接跳过：定时器与离开页面那两路仍然覆盖得到。
+                     */
+                    if (_id && String(_id) !== String(this.articleId)) return Promise.resolve({ ok: true, skipped: true });
+                    this.captureActiveTab();
+                    const md = payload.content != null ? String(payload.content) : String(this.tabs[this.activeTab]?.content || '');
+                    const tabs = this.tabs.map((t, i) => ({
+                        title: t.title || '',
+                        content: i === this.activeTab ? md : String(t.content || ''),
+                    }));
+                    return pushArticleHistory(this.articleId, {
+                        title: payload.title != null ? payload.title : this.form.title,
+                        content: md,
+                        tabs,
+                        version: payload.version != null ? payload.version : this.version,
+                    });
+                },
+                fetchHistory: () => fetchArticleHistory(this.articleId),
+                fetchHistoryItem: (_id, hid) => fetchArticleHistoryItem(this.articleId, hid),
+                /*
+                 * 恢复：服务端按快照重建页签（新 id），所以拉一次详情把 tabs / 标题 /
+                 * 统计全部对齐，再把「当前页」的正文回给编辑器。
+                 */
+                restoreHistory: async (_id, hid) => {
+                    const r = await restoreArticleHistory(this.articleId, hid);
+                    await this.load();
+                    this.$emit('state', { status: this.form.status, title: this.form.title });
+                    return {
+                        version: Number(r?.version) || this.version,
+                        updatedAt: r?.updatedAt,
+                        content: String(this.tabs[this.activeTab]?.content || ''),
+                    };
+                },
                 saveNote: async (_id, payload) => {
                     /*
                      * 编辑器以为自己在「保存一篇笔记」，实际接到「保存整批页签」上：
@@ -1758,6 +1805,8 @@ export default {
     flex: 0 0 auto;
     display: flex;
     align-items: center;
+    /* v1.4.2-2（需求）：桌面端页签栏的「页签」两个字水平居中 */
+    justify-content: center;
     gap: 6px;
     padding: 8px 10px 4px;
     font-size: 11.5px;

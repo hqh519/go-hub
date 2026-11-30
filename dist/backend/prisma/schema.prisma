@@ -991,6 +991,10 @@ model Article {
   todoDone    Int       @default(0)
   /// 待办截止时间（空 = 不设截止）
   dueAt       DateTime?
+  /// v1.4.2-2：待办完成时间 —— 列表勾选完成时写当前时间，取消勾选清空。
+  /// 刻意**不**由正文任务项自动推导：done 是纯人工标记（需求：不要再自动勾选），
+  /// 所以这里也只跟着 done 的人工变更走，两列永远同进同退。
+  completedAt DateTime?
   /// v1.4.1.4：位置 → locations.id（待办编辑页标记行上方那一栏；文章编辑页不显示）
   locationId  String    @default("")
   publishedAt DateTime?
@@ -1009,6 +1013,33 @@ model Article {
   @@index([instanceId, author, type, status, updatedAt])
   @@index([instanceId, type, status, deletedAt])
   @@map("articles")
+}
+
+/// 文章 / 待办历史快照（v1.4.2-2）
+///
+/// 与 note_histories 同构，但多了 `tabs`：
+///   · 笔记只有一段正文，content 就是全部；
+///   · 文章 / 待办的正文真源在 article_tabs（多页签），只存第一页的 content
+///     会让「恢复」丢掉其余页签，所以整份页签快照进 `tabs`（JSON 数组），
+///     恢复时以它为准；`content` 只是给预览用的当前页 markdown。
+model ArticleHistory {
+  id         String   @id @default(cuid())
+  articleId  String
+  /// 快照时的标题
+  title      String   @default("")
+  /// 页签全量快照：[{ title, content, sort }]
+  tabs       String   @default("[]")
+  /// 快照时正在编辑的那一页（markdown，预览用；恢复不读它）
+  content    String   @default("")
+  /// 字数 / 版本号，列表展示「这一版有多大」
+  charCount  Int      @default(0)
+  version    Int      @default(0)
+  author     String   @default("")
+  instanceId String   @default("")
+  createdAt  DateTime @default(now())
+
+  @@index([articleId, createdAt])
+  @@map("article_histories")
 }
 
 /// 文章分类目录（传统文件夹树；文章与待办各有一棵独立的树，靠 type 区分）
