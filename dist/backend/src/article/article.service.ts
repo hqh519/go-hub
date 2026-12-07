@@ -46,6 +46,99 @@ function asInt(v: unknown, d = 0): number {
 /** v1.4.2-2：每篇内容最多保留多少条历史快照（与 note_histories 同一口径，超出删最旧） */
 const MAX_HISTORY = 100;
 
+/* ──────────────────────────────────────────────────────────────
+ * v1.4.3：待办重复（每 N 天 / 周 / 月 / 季 / 年出现一次）
+ *
+ * 语义：
+ *   · 「重复」是**排期**，不是「同一篇重置」。到点后生成一条新的待办，
+ *     内容（标题 / 正文 / 页签 / 分类）从上一篇复制，勾选状态一律从未完成开始；
+ *   · 上一篇的勾选状态**不影响**排期 —— 需求原话「不管之前的记录有没有完成」；
+ *   · 指针只挂在「序列最末那条」的 repeatNextAt 上，生成后清空前一条、写后一条，
+ *     所以同一篇不会被重复触发生成。
+ *
+ * 为什么要「懒物化」而不是定时器：调试服务经常一天开一天关，定时器会漏掉
+ * 关机期间的所有到点；改成「取列表 / 取详情 / 看历史时先把欠的补出来」，
+ * 打开就能看到应该出现的条目，也不需要额外的常驻任务。
+ * ────────────────────────────────────────────────────────────── */
+
+/** 周期单位 → 允许的取值 */
+const REPEAT_UNITS = ['day', 'week', 'month', 'quarter', 'year'];
+/** 单篇一次最多补生成多少条（防止「每 1 天重复」放了几年后一次性刷出上千条） */
+const MAX_REPEAT_PER_SOURCE = 12;
+/** 一次请求累计最多补生成多少条 */
+const MAX_REPEAT_PER_CALL = 40;
+
+function normalizeRepeatUnit(v: unknown): string {
+  const s = String(v ?? '').trim().toLowerCase();
+  return REPEAT_UNITS.includes(s) ? s : '';
+}
+
+/** 按单位推进一个时间点（月 / 季 / 年按自然月，日不够时夹到当月最后一天） */
+function addRepeatInterval(base: Date, every: number, unit: string): Date {
+  const d = new Date(base.getTime());
+  const n = Math.max(1, asInt(every, 1));
+  if (unit === 'day') {
+    d.setDate(d.getDate() + n);
+    return d;
+  }
+  if (unit === 'week') {
+    d.setDate(d.getDate() + n * 7);
+    return d;
+  }
+  const months = unit === 'month' ? n : unit === 'quarter' ? n * 3 : n * 12;
+  /* 先记住原来的「日」，防止 1/31 + 1 月直接跳到 3/3 */
+  const day = d.getDate();
+  d.setDate(1);
+  d.setMonth(d.getMonth() + months);
+  const lastDay = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+  d.setDate(Math.min(day, lastDay));
+  return d;
+}
+
+/** 排期起算点：截止时间优先，其次发布时间，最后创建时间 */
+function repeatAnchorOf(row: { dueAt?: Date | null; publishedAt?: Date | null; createdAt: Date }): Date {
+  return (row.dueAt as Date) || (row.publishedAt as Date) || row.createdAt;
+}
+
+/** 从起算点推出「第一个还没到」的时间点（含起算点本身已过期的情况） */
+function nextRepeatFrom(anchor: Date, every: number, unit: string, now: Date): Date {
+  let next = addRepeatInterval(anchor, every, unit);
+  let guard = 0;
+  while (next.getTime() <= now.getTime() && guard < 240) {
+    next = addRepeatInterval(next, every, unit);
+    guard += 1;
+  }
+  return next;
+}
+
+/** v1.4.3：重复排期扫描出来的源行（只用排期相关字段） */
+type RepeatSourceRow = {
+  id: string;
+  type: string;
+  title: string;
+  excerpt: string;
+  note: string;
+  content: string;
+  folderId: string;
+  author: string;
+  instanceId: string;
+  wordCount: number;
+  todoTotal: number;
+  todoDone: number;
+  mood?: string | null;
+  moodName?: string | null;
+  weather?: string | null;
+  weatherName?: string | null;
+  locationId?: string | null;
+  dueAt?: Date | null;
+  publishedAt?: Date | null;
+  createdAt: Date;
+  repeatEvery?: number | null;
+  repeatUnit?: string | null;
+  repeatNextAt?: Date | null;
+  repeatSeriesId?: string | null;
+};
+
 function timeOf(v: unknown): number {
   if (!v) return 0;
   const t = v instanceof Date ? v.getTime() : new Date(String(v)).getTime();
@@ -74,6 +167,9 @@ export type ArticleListItem = {
   dueAt: number;
   /** v1.4.2-2：待办完成时间（0 = 未完成 / 旧数据未记） */
   completedAt: number;
+  /** v1.4.3：重复周期（0 = 不重复）；列表用它画一枚循环角标 */
+  repeatEvery?: number;
+  repeatUnit?: string;
   /** v1.4.1.9：简介里出现的任务名与完成状态（仅待办、且简介来自任务名时非空） */
   excerptTasks: Array<{ name: string; done: boolean }>;
   createdAt: number;
@@ -83,6 +179,13 @@ export type ArticleListItem = {
 
 @Injectable()
 export class ArticleService {
+  /**
+   * v1.4.3：重复待办补生成的串行锁。
+   * 单进程内排队即可 —— 一个实例只会有一个后端进程写同一个库，
+   * 而且 materializeRepeats 里还有「同一期已存在就跳过」的幂等兜底。
+   */
+  private repeatLock: Promise<void> = Promise.resolve();
+
   /** 列表投影：刻意不含 content（几万字正文不进列表） */
   private readonly LIST_SELECT = {
     id: true,
@@ -105,6 +208,9 @@ export class ArticleService {
     dueAt: true,
     /// v1.4.2-2：待办完成时间（列表勾选时写入）
     completedAt: true,
+    /// v1.4.3：重复排期（列表只带「有没有重复」，够画那枚小角标）
+    repeatEvery: true,
+    repeatUnit: true,
     createdAt: true,
     updatedAt: true,
     publishedAt: true,
@@ -124,14 +230,23 @@ export class ArticleService {
     const [folders, rows] = await Promise.all([
       prisma.articleFolder.findMany({ where, orderBy: [{ sort: 'asc' }, { createdAt: 'asc' }] }),
       prisma.article.groupBy({
-        by: ['folderId'],
+        by: ['folderId', 'done'],
         where: { author: viewer, instanceId, type, status: { not: 'deleted' } },
         _count: { _all: true },
       }),
     ]);
+    /*
+     * v1.4.3（需求：分类名称后面的数字改成「完成数量/存在数量」）：
+     * 一次 groupBy 同时按 folderId + done 分组，直接拿到每个目录的
+     * 「总数 / 已勾选数」两份计数，不用为完成数再跑一条查询。
+     */
     const direct = new Map<string, number>();
-    for (const r of rows as Array<{ folderId: string; _count: { _all: number } }>) {
-      direct.set(String(r.folderId || ''), Number(r._count?._all || 0));
+    const directDone = new Map<string, number>();
+    for (const r of rows as Array<{ folderId: string; done: boolean; _count: { _all: number } }>) {
+      const key = String(r.folderId || '');
+      const n = Number(r._count?._all || 0);
+      direct.set(key, (direct.get(key) || 0) + n);
+      if (r.done) directDone.set(key, (directDone.get(key) || 0) + n);
     }
     const nodes = folders.map((f) => ({
       id: String(f.id),
@@ -140,26 +255,38 @@ export class ArticleService {
       sort: asInt(f.sort),
       type: String(f.type || type),
       directCount: direct.get(String(f.id)) || 0,
+      /** v1.4.3：直属目录里已勾选完成的数量 */
+      directDone: directDone.get(String(f.id)) || 0,
+      doneCount: 0,
       totalCount: 0,
       createdAt: timeOf(f.createdAt),
     }));
     // 自底向上累加子孙计数（树深有限，按父链回填即可，不需要递归）
     const byId = new Map(nodes.map((n) => [n.id, n]));
-    for (const n of nodes) n.totalCount = n.directCount;
+    for (const n of nodes) {
+      n.totalCount = n.directCount;
+      n.doneCount = n.directDone;
+    }
     for (const n of nodes) {
       let cur = n.parentId ? byId.get(n.parentId) : undefined;
       let guard = 0;
       while (cur && guard < 64) {
         cur.totalCount += n.directCount;
+        cur.doneCount += n.directDone;
         cur = cur.parentId ? byId.get(cur.parentId) : undefined;
         guard += 1;
       }
     }
+    const total = nodes.reduce((s, n) => s + n.directCount, 0) + (direct.get('') || 0);
+    const doneTotal = nodes.reduce((s, n) => s + n.directDone, 0) + (directDone.get('') || 0);
     return {
       type,
       nodes,
       unfiled: direct.get('') || 0,
-      total: nodes.reduce((s, n) => s + n.directCount, 0) + (direct.get('') || 0),
+      /** v1.4.3：未分类里已勾选的数量 */
+      unfiledDone: directDone.get('') || 0,
+      total,
+      doneTotal,
     };
   }
 
@@ -345,11 +472,15 @@ export class ArticleService {
     search?: string;
     page?: number;
     pageSize?: number;
-    /** 'updated' | 'created' | 'title' */
+    /** 'default' | 'updated' | 'created' | 'title' | 'name' | 'progress' | 'due' | 'published' */
     sort?: string;
+    /** v1.4.3：升 / 降序（缺省 desc）；'default' 排序不使用它 */
+    order?: string;
   }) {
     const { viewer, instanceId } = input;
     const type = normalizeArticleType(input.type);
+    /* v1.4.3：待办可能配了重复，先把「已到点但还没生成」的那些补出来 */
+    if (type === 'todo') await this.ensureRepeats(viewer, instanceId);
     const page = Math.max(1, asInt(input.page, 1));
     const pageSize = Math.min(200, Math.max(1, asInt(input.pageSize, 30)));
     const where: Record<string, unknown> = { author: viewer, instanceId, type };
@@ -375,15 +506,26 @@ export class ArticleService {
     }
 
     const sortKey = String(input.sort || (type === 'todo' ? 'default' : 'updated'));
-    /* 'default' 只对待办有意义（见下面的两段合并），文章按「最近更新」兜底 */
+    /* v1.4.3：待办排序图标带升 / 降序；不传时保持原来的「倒序」手感 */
+    const asc = String(input.order || '').toLowerCase() === 'asc';
+    const dir = asc ? ('asc' as const) : ('desc' as const);
+    /*
+     * 'default' 只对待办有意义（见下面的两段合并），文章按「最近更新」兜底。
+     * v1.4.3 新增四种：name（名称）/ progress（完成比例）/ due（截止日期）/
+     * published（发布日期）—— 与待办列表上方「排序」图标里的选项一一对应。
+     */
     const orderBy =
       sortKey === 'created'
-        ? [{ createdAt: 'desc' as const }]
-        : sortKey === 'title'
-          ? [{ title: 'asc' as const }]
-          : sortKey === 'default'
-            ? [{ createdAt: 'desc' as const }]
-            : [{ updatedAt: 'desc' as const }];
+        ? [{ createdAt: dir }]
+        : sortKey === 'title' || sortKey === 'name'
+          ? [{ title: dir }]
+          : sortKey === 'due'
+            ? [{ dueAt: { sort: dir, nulls: 'last' as const } }]
+            : sortKey === 'published'
+              ? [{ publishedAt: { sort: dir, nulls: 'last' as const } }]
+              : sortKey === 'default'
+                ? [{ createdAt: 'desc' as const }]
+                : [{ updatedAt: dir }];
 
     const [total, doneRows] = await Promise.all([
       prisma.article.count({ where: where as never }),
@@ -411,6 +553,14 @@ export class ArticleService {
     let rows: Array<Record<string, unknown>>;
     if (type === 'todo' && sortKey === 'default' && status !== 'deleted') {
       rows = await this.listTodoDefault(where, page, pageSize, undoneCount, doneCount);
+    } else if (type === 'todo' && sortKey === 'progress' && status !== 'deleted') {
+      /*
+       * v1.4.3（需求：按完成比例排序）：
+       * 完成比例 = todoDone / todoTotal，是两列相除 —— Prisma 的 orderBy 表达不了，
+       * 与「剩余时间」同一套处理：只取 id + 两个计数，在内存里排完再按 id 回表。
+       * 没有任务项的（todoTotal = 0）按 0% 处理，同分时统一的 createdAt 兜底。
+       */
+      rows = await this.listTodoByProgress(where, page, pageSize, asc);
     } else {
       rows = (await prisma.article.findMany({
         where: where as never,
@@ -488,6 +638,8 @@ export class ArticleService {
         coverName: coverMap.get(String(r.coverFileId || '')) || '',
         dueAt: timeOf((r as { dueAt?: unknown }).dueAt),
         completedAt: timeOf((r as { completedAt?: unknown }).completedAt),
+        repeatEvery: asInt((r as { repeatEvery?: unknown }).repeatEvery),
+        repeatUnit: String((r as { repeatUnit?: unknown }).repeatUnit || ''),
         createdAt: timeOf(r.createdAt),
         updatedAt: timeOf(r.updatedAt),
         publishedAt: timeOf(r.publishedAt),
@@ -588,7 +740,218 @@ export class ArticleService {
     return tail;
   }
 
+  /**
+   * v1.4.3（需求：按完成比例排序）。
+   * 与 listTodoDefault 同一套「内存排序 + 全局下标分页 + 回表」：
+   * 比例是两列相除，orderBy 表达不了；分页又必须按全局下标切，否则翻页会乱。
+   */
+  private async listTodoByProgress(
+    where: Record<string, unknown>,
+    page: number,
+    pageSize: number,
+    asc: boolean,
+  ): Promise<Array<Record<string, unknown>>> {
+    const rows = (await prisma.article.findMany({
+      where: where as never,
+      select: { id: true, todoTotal: true, todoDone: true, createdAt: true },
+    })) as Array<{ id: string; todoTotal: number; todoDone: number; createdAt: Date }>;
+    const rate = (r: { todoTotal: number; todoDone: number }) =>
+      Number(r.todoTotal) > 0 ? Number(r.todoDone) / Number(r.todoTotal) : 0;
+    rows.sort((a, b) => {
+      const d = rate(a) - rate(b);
+      if (d !== 0) return asc ? d : -d;
+      /* 同比例：新的排前面（升降序都不翻转这个兜底，保证顺序稳定） */
+      return b.createdAt.getTime() - a.createdAt.getTime();
+    });
+    const ids = rows.slice((page - 1) * pageSize, page * pageSize).map((r) => String(r.id));
+    if (!ids.length) return [];
+    const full = (await prisma.article.findMany({
+      where: { id: { in: ids } } as never,
+      select: this.LIST_SELECT as never,
+    })) as Array<Record<string, unknown>>;
+    const map = new Map(full.map((r) => [String(r.id), r]));
+    return ids.map((id) => map.get(id)).filter(Boolean) as Array<Record<string, unknown>>;
+  }
+
+  /**
+   * v1.4.3：把「已经到点」的重复待办补生成出来。
+   *
+   * 触发点：待办列表 / 待办详情 / 重复历史 —— 都是用户马上要看这些数据的地方，
+   * 所以在这几处之前跑一遍，等价于「打开就看到应该出现的条目」。
+   * 失败只记日志不影响主流程（重复排期坏掉不该让列表打不开）。
+   */
+  private async ensureRepeats(viewer: string, instanceId: string) {
+    /*
+     * v1.4.3（并发修复）：补生成必须串行。
+     *
+     * 一次待办列表要打 list + folders + 详情好几条请求，每条都会调到这里，
+     * 各自都在「指针还停在过去」的同一份数据上算 —— 于是同一期被生成了好几遍
+     * （实测一次翻页能多出 10 条重复实例）。这里用一条链把手，排队跑。
+     */
+    const run = this.repeatLock.then(
+      () => this.ensureRepeatsInner(viewer, instanceId),
+      () => this.ensureRepeatsInner(viewer, instanceId),
+    );
+    this.repeatLock = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    await run;
+  }
+
+  private async ensureRepeatsInner(viewer: string, instanceId: string) {
+    try {
+      const now = new Date();
+      const due = (await prisma.article.findMany({
+        where: {
+          author: viewer,
+          instanceId,
+          type: 'todo',
+          status: { not: 'deleted' },
+          repeatNextAt: { not: null, lte: now },
+        } as never,
+        orderBy: { repeatNextAt: 'asc' },
+        take: 20,
+      })) as Array<RepeatSourceRow>;
+      if (!due.length) return;
+      let budget = MAX_REPEAT_PER_CALL;
+      for (const src of due) {
+        if (budget <= 0) break;
+        budget -= await this.materializeRepeats(src, now, budget);
+      }
+    } catch (e) {
+      appLog.warn('article', `重复待办补生成失败：${(e as Error).message}`);
+    }
+  }
+
+  /**
+   * 从一条「序列最末」的待办往下生成到点的那几篇。
+   * @returns 本次实际生成了几条（用于全局预算扣减）
+   */
+  private async materializeRepeats(src: RepeatSourceRow, now: Date, budget: number): Promise<number> {
+    const every = asInt(src.repeatEvery);
+    const unit = normalizeRepeatUnit(src.repeatUnit);
+    if (!every || !unit) {
+      /* 配置被清掉了但指针还在：顺手收干净，避免一直扫描它 */
+      await prisma.article.update({ where: { id: src.id }, data: { repeatNextAt: null } });
+      return 0;
+    }
+    const seriesId = String(src.repeatSeriesId || src.id);
+    if (!src.repeatSeriesId) {
+      await prisma.article.update({ where: { id: src.id }, data: { repeatSeriesId: seriesId } });
+    }
+    const source = (await prisma.article.findUnique({
+      where: { id: src.id },
+      include: { tabs: { orderBy: [{ sort: 'asc' }] }, tags: { include: { tag: true } } },
+    })) as (RepeatSourceRow & { tabs: Array<Record<string, unknown>>; tags: Array<{ tag?: { name?: string } }> }) | null;
+    if (!source) return 0;
+
+    let made = 0;
+    /** v1.4.3：本轮最后生成的那一条 —— 收尾时把指针挂到它身上 */
+    let tailId = '';
+    let pointer: Date = new Date(String(src.repeatNextAt));
+    while (pointer.getTime() <= now.getTime() && made < MAX_REPEAT_PER_SOURCE && made < budget) {
+      const occDue = pointer;
+      const nextPointer = addRepeatInterval(occDue, every, unit);
+      /*
+       * v1.4.3（幂等兜底）：这一期已经存在就不再造。
+       * 串行锁管住了同一进程内的并发，这里再挡一层「进程重启 / 多进程 / 上一轮
+       * 正好写在指针更新前」留下的半截状态 —— 判定口径是「同一序列 + 同一个到点时间」。
+       */
+      const dup = await prisma.article.findFirst({
+        where: { repeatSeriesId: seriesId, dueAt: occDue, status: { not: 'deleted' } } as never,
+        select: { id: true },
+      });
+      if (dup) {
+        pointer = nextPointer;
+        continue;
+      }
+      const occ = await prisma.article.create({
+        data: {
+          type: 'todo',
+          title: source.title,
+          excerpt: source.excerpt,
+          note: source.note,
+          content: source.content,
+          folderId: source.folderId,
+          status: 'published',
+          done: false,
+          completedAt: null,
+          author: source.author,
+          instanceId: source.instanceId,
+          wordCount: source.wordCount,
+          todoTotal: source.todoTotal,
+          todoDone: source.todoDone,
+          mood: source.mood || '',
+          moodName: source.moodName || '',
+          weather: source.weather || '',
+          weatherName: source.weatherName || '',
+          locationId: source.locationId || '',
+          /* 这一期的「截止时间」= 排期点本身 */
+          dueAt: occDue,
+          publishedAt: occDue,
+          repeatEvery: every,
+          repeatUnit: unit,
+          /* v1.4.3：指针先留空，收尾时只挂给本轮最后一条（见下方 tailId） */
+          repeatNextAt: null,
+          repeatSeriesId: seriesId,
+          tabs: {
+            create: (source.tabs || []).map((t, i) => ({
+              title: String(t.title || (i === 0 ? '正文' : `页签${i + 1}`)),
+              content: String(t.content || ''),
+              sort: asInt(t.sort, i * 10),
+              todoTotal: asInt(t.todoTotal),
+              todoDone: asInt(t.todoDone),
+              wordCount: asInt(t.wordCount),
+            })),
+          },
+        },
+      });
+      if (source.tags?.length) {
+        for (const link of source.tags) {
+          const name = String(link?.tag?.name || '');
+          if (!name) continue;
+          try {
+            const tag = await findOrCreateTag(name, source.instanceId, 'todo');
+            if (tag) await prisma.articleTag.create({ data: { articleId: occ.id, tagId: tag.id } });
+          } catch (e) {
+            /* 标签复制失败不影响这条待办本身 */
+          }
+        }
+      }
+      made += 1;
+      tailId = occ.id;
+      pointer = nextPointer;
+    }
+    /*
+     * 未到点的、或者被预算截断的：指针停在这里，下一次请求接着补。
+     * 到点就是没到，绝不能把指针写成 now（那会让排期整体漂移）。
+     *
+     * v1.4.3（指针只挂尾巴）：指针必须跟着「序列最末那条」走。
+     * 之前是每条新实例都带一个指针，结果它们自己又被当成源去扫一遍
+     * （虽然幂等兜底挡住了重复生成，但每次列表请求都在多扫 N 条、还把它们
+     * 的指针一起推到末尾）。现在新实例一律不带指针，收尾时只给最后一条挂上，
+     * 源条目的指针清空 —— 同一序列永远只有一条在等下一次到点。
+     */
+    if (made && tailId) {
+      await prisma.article.update({ where: { id: tailId }, data: { repeatNextAt: pointer } });
+      await prisma.article.update({ where: { id: src.id }, data: { repeatNextAt: null } });
+    } else {
+      await prisma.article.update({ where: { id: src.id }, data: { repeatNextAt: pointer } });
+    }
+    if (made) {
+      appLog.info(
+        'article',
+        `重复待办补生成 ${made} 条（序列 ${seriesId}，每 ${every}${unit}）`,
+        `${source.author}@${source.instanceId || 'default'}`,
+      );
+    }
+    return made;
+  }
+
   async getArticle(viewer: string, instanceId: string, id: string) {
+    /* v1.4.3：打开详情前先把到点的重复待办补出来（序列要完整，历史才对得上） */
+    await this.ensureRepeats(viewer, instanceId);
     const row = await prisma.article.findFirst({
       where: { id, author: viewer, instanceId },
       include: {
@@ -646,6 +1009,11 @@ export class ArticleService {
         location: String((row as { placeName?: string }).placeName || ''),
         /* v1.4.1.1：待办截止时间（0 = 未设） */
         dueAt: timeOf(row.dueAt),
+        /* v1.4.3：重复设置（0 / '' = 不重复）—— 编辑页「重复」那一栏回显用 */
+        repeatEvery: asInt((row as { repeatEvery?: number }).repeatEvery),
+        repeatUnit: String((row as { repeatUnit?: string }).repeatUnit || ''),
+        repeatNextAt: timeOf((row as { repeatNextAt?: Date }).repeatNextAt),
+        repeatSeriesId: String((row as { repeatSeriesId?: string }).repeatSeriesId || ''),
         createdAt: timeOf(row.createdAt),
         updatedAt: timeOf(row.updatedAt),
         publishedAt: timeOf(row.publishedAt),
@@ -756,6 +1124,9 @@ export class ArticleService {
       location?: unknown;
       /* v1.4.1.1：截止时间（时间戳；0 / null = 清除） */
       dueAt?: unknown;
+      /* v1.4.3：重复周期（数值 + 单位；数值 0 / 空 = 关闭重复） */
+      repeatEvery?: unknown;
+      repeatUnit?: unknown;
     },
   ) {
     const row = await prisma.article.findFirst({ where: { id, author: viewer, instanceId } });
@@ -812,8 +1183,69 @@ export class ArticleService {
       data.status = status;
       if (status === 'published' && !row.publishedAt) data.publishedAt = new Date();
     }
+    /*
+     * v1.4.3（需求：待办的「重复」设置）。
+     *
+     * 与其它字段同一套「传了才改」：不传就保持原样，传 0 / 空串 = 关闭重复。
+     * 一旦周期有效，就按「截止时间 → 发布时间 → 创建时间」的起算点算出**下一个还没到**
+     * 的时间点写进 repeatNextAt；之后的补生成由 ensureRepeats 负责（不在保存时批量造数据，
+     * 否则一次点保存就可能刷出一堆历史条目）。
+     */
+    let repeatOff = false;
+    if (input.repeatEvery !== undefined || input.repeatUnit !== undefined) {
+      const everyRaw = input.repeatEvery === undefined ? asInt(row.repeatEvery) : asInt(input.repeatEvery);
+      const unitRaw = input.repeatUnit === undefined ? String(row.repeatUnit || '') : input.repeatUnit;
+      const every = Math.min(999, Math.max(0, everyRaw));
+      const unit = normalizeRepeatUnit(unitRaw);
+      if (!every || !unit) {
+        data.repeatEvery = null;
+        data.repeatUnit = null;
+        data.repeatNextAt = null;
+        repeatOff = true;
+      } else {
+        const anchor = (data.dueAt instanceof Date ? data.dueAt : row.dueAt) || row.publishedAt || row.createdAt;
+        data.repeatEvery = every;
+        data.repeatUnit = unit;
+        if (!row.repeatSeriesId) data.repeatSeriesId = String(row.id);
+        /*
+         * v1.4.3（指针只挂尾巴）：只有「本来就是尾巴」或「序列里还没有尾巴」时才写指针。
+         * 序列中间的那些实例也带着 repeatEvery，如果每次自动保存都重算指针，
+         * 它们会各自变成一个新的排期源 —— 同一期就会被反复扫描（幂等兜底虽然挡住了
+         * 重复生成，但每次列表请求都要多扫一遍，指针还会互相打架）。
+         */
+        const seriesId = String(row.repeatSeriesId || row.id);
+        const otherTail = await prisma.article.findFirst({
+          where: {
+            repeatSeriesId: seriesId,
+            repeatNextAt: { not: null },
+            id: { not: row.id },
+            status: { not: 'deleted' },
+          } as never,
+          select: { id: true },
+        });
+        if (!otherTail) data.repeatNextAt = nextRepeatFrom(anchor as Date, every, unit, new Date());
+      }
+    } else if (input.dueAt !== undefined && asInt(row.repeatEvery) > 0 && row.repeatNextAt) {
+      /* 只改了截止时间（且这条正是尾巴）：排期跟着走，否则指针还指着旧日期 */
+      const unit = normalizeRepeatUnit(row.repeatUnit);
+      if (unit) {
+        const anchor = (data.dueAt instanceof Date ? data.dueAt : null) || row.publishedAt || row.createdAt;
+        data.repeatNextAt = nextRepeatFrom(anchor as Date, asInt(row.repeatEvery), unit, new Date());
+      }
+    }
     data.version = asInt(row.version, 1) + 1;
     const updated = await prisma.article.update({ where: { id }, data: data as never });
+    /*
+     * v1.4.3：关掉重复 = 整条序列都不再往下排。
+     * 只清自己那一行不够 —— 尾巴可能挂在同序列的另一条实例上，
+     * 下次列表请求又会补出新的来，用户会觉得「关不掉」。
+     */
+    if (repeatOff) {
+      const seriesId = String(row.repeatSeriesId || row.id);
+      await prisma.article
+        .updateMany({ where: { repeatSeriesId: seriesId, status: { not: 'deleted' } } as never, data: { repeatNextAt: null } })
+        .catch(() => undefined);
+    }
     /*
      * v1.4.1.1：标记（单选）—— 写 markers 表 + article_markers 关联。
      * 与笔记同一套「传了才改」规则：编辑器普通自动保存不带 markerName，
@@ -964,6 +1396,77 @@ export class ArticleService {
       version: asInt(fresh?.version, 1),
       updatedAt: timeOf(fresh?.updatedAt),
       done: !!fresh?.done,
+    };
+  }
+
+  // ==========================================================
+  //  重复历史（v1.4.3）
+  //  ----------------------------------------------------------
+  //  「重复」的每一期都是一条独立待办（各自的勾选状态），序列靠
+  //  repeatSeriesId 串起来。这里按 createdAt 升序把整条序列列出来，
+  //  前端在「重复 → 查看历史」弹窗里逐期显示「第 n 期 / 日期 / 是否完成」。
+  // ==========================================================
+
+  /** 某条待办所在重复序列的全部出现记录（含它自己）；不是重复任务就给单条 */
+  async repeatHistory(viewer: string, instanceId: string, id: string) {
+    const row = (await prisma.article.findFirst({
+      where: { id, author: viewer, instanceId },
+      select: {
+        id: true,
+        repeatSeriesId: true,
+        repeatEvery: true,
+        repeatUnit: true,
+        repeatNextAt: true,
+        createdAt: true,
+      },
+    })) as
+      | {
+          id: string;
+          repeatSeriesId: string | null;
+          repeatEvery: number | null;
+          repeatUnit: string | null;
+          repeatNextAt: Date | null;
+          createdAt: Date;
+        }
+      | null;
+    if (!row) return { error: '文章不存在' as string };
+    await this.ensureRepeats(viewer, instanceId);
+    const seriesId = String(row.repeatSeriesId || row.id);
+    const rows = (await prisma.article.findMany({
+      where: { author: viewer, instanceId, type: 'todo', OR: [{ repeatSeriesId: seriesId }, { id: seriesId }] } as never,
+      orderBy: [{ createdAt: 'asc' }],
+      select: {
+        id: true,
+        title: true,
+        done: true,
+        completedAt: true,
+        dueAt: true,
+        createdAt: true,
+        repeatNextAt: true,
+      },
+    })) as Array<{
+      id: string;
+      title: string;
+      done: boolean;
+      completedAt: Date | null;
+      dueAt: Date | null;
+      createdAt: Date;
+      repeatNextAt: Date | null;
+    }>;
+    return {
+      seriesId,
+      repeatEvery: asInt(row.repeatEvery),
+      repeatUnit: String(row.repeatUnit || ''),
+      nextAt: timeOf(row.repeatNextAt),
+      list: rows.map((r, i) => ({
+        id: String(r.id),
+        index: i + 1,
+        title: String(r.title || ''),
+        done: !!r.done,
+        completedAt: timeOf(r.completedAt),
+        dueAt: timeOf(r.dueAt),
+        createdAt: timeOf(r.createdAt),
+      })),
     };
   }
 

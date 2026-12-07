@@ -1181,15 +1181,35 @@ export default {
     justify-content: space-between;
     gap: 10px;
     margin-top: 10px;
-    flex-wrap: wrap;
+    /*
+     * v1.4.3（需求）：标签与末尾的「更多」按钮必须始终在同一行。
+     * 原来这里 flex-wrap: wrap —— 标签一多就整块换到下一行，「更多」被挤到
+     * 第二行最右边，卡片高度还会跟着跳。现在固定不换行，让标签区自己去横滑。
+     */
+    flex-wrap: nowrap;
 }
 
 .mc-tags {
     display: flex;
     align-items: center;
     gap: 6px;
-    flex-wrap: wrap;
     min-width: 0;
+    /*
+     * v1.4.3（需求）：宽度不够时标签横向滑动，不换行、不挤压「更多」按钮。
+     * 三个条件是配好的：nowrap 保证单行、overflow-x 让溢出可滑、
+     * min-width: 0 让它在 flex 容器里真的能收缩（默认 auto 会撑破容器）。
+     */
+    flex: 1 1 auto;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+    overscroll-behavior-x: contain;
+}
+
+.mc-tags::-webkit-scrollbar {
+    display: none;
 }
 
 .mc-tag {
@@ -1201,6 +1221,9 @@ export default {
     font-size: 12px;
     font-family: inherit;
     cursor: pointer;
+    /* 横滑时标签不能被压缩成半截 */
+    flex: 0 0 auto;
+    white-space: nowrap;
 }
 
 .mc-tag:hover {
@@ -1212,6 +1235,8 @@ export default {
     align-items: center;
     gap: 4px;
     margin-left: auto;
+    /* v1.4.3：标签区横滑时「更多」按钮不被压缩、不被推走 */
+    flex: 0 0 auto;
 }
 
 .mc-act {

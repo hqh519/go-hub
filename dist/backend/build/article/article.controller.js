@@ -96,6 +96,7 @@ let ArticleController = class ArticleController {
             page: Number(q.page || 1),
             pageSize: Number(q.pageSize || 30),
             sort: q.sort,
+            order: q.order,
         });
         return { success: true, data };
     }
@@ -103,6 +104,12 @@ let ArticleController = class ArticleController {
         const { viewer } = this.ctx(req);
         const data = await this.article.tagCandidates(viewer, instanceId || '', type);
         return { success: true, data };
+    }
+    async repeatHistory(req, id, instanceId) {
+        const { viewer } = this.ctx(req);
+        const r = await this.article.repeatHistory(viewer, instanceId || '', id);
+        this.unwrap(r);
+        return { success: true, data: r };
     }
     async pushHistory(req, id, body) {
         const { viewer } = this.ctx(req);
@@ -169,6 +176,8 @@ let ArticleController = class ArticleController {
             markerName: body.markerName,
             location: body.location,
             dueAt: body.dueAt,
+            repeatEvery: body.repeatEvery,
+            repeatUnit: body.repeatUnit,
         });
         this.unwrap(r);
         return { success: true, data: r };
@@ -278,6 +287,15 @@ __decorate([
     __metadata("design:paramtypes", [Object, String, String]),
     __metadata("design:returntype", Promise)
 ], ArticleController.prototype, "tags", null);
+__decorate([
+    (0, common_1.Get)(':id/repeat-history'),
+    __param(0, (0, common_1.Req)()),
+    __param(1, (0, common_1.Param)('id')),
+    __param(2, (0, common_1.Query)('instanceId')),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [Object, String, String]),
+    __metadata("design:returntype", Promise)
+], ArticleController.prototype, "repeatHistory", null);
 __decorate([
     (0, common_1.Post)(':id/history'),
     __param(0, (0, common_1.Req)()),

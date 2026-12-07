@@ -10,35 +10,105 @@
     -->
     <div class="alp-root" :class="{ 'is-compact': compact, 'is-todo': type === 'todo', 'is-article': type === 'article' }">
         <div v-if="!hideToolbar" class="alp-toolbar">
-            <div class="alp-search">
-                <font-awesome-icon icon="search" class="alp-search-icon" />
-                <input
-                    v-model="search"
-                    class="alp-search-input"
-                    type="text"
-                    :placeholder="type === 'todo' ? $t('article.searchTodo') : $t('article.searchArticle')"
-                    @keyup.enter="reload"
-                />
-                <button v-if="search" type="button" class="alp-search-clear" @click="clearSearch">
-                    <font-awesome-icon icon="times" />
+            <!--
+                v1.4.3（需求）：待办的工具条改成图标化 ——
+                  [含子级勾选框] [搜索图标 → 点开才展开输入框] [排序图标 → 下拉排序页] [刷新]
+                文章那边保持原来的「搜索框 + 状态 + 排序」不变（本次需求只提待办）。
+            -->
+            <template v-if="type === 'todo'">
+                <label class="alp-sub" :title="$t('article.includeSubTip')">
+                    <el-checkbox v-model="deepModel" size="small" />
+                    <span class="alp-sub-text">{{ $t('article.includeSub') }}</span>
+                </label>
+                <div class="alp-search" :class="{ 'is-open': searchOpen }">
+                    <button
+                        type="button"
+                        class="alp-search-toggle"
+                        :class="{ 'is-active': searchOpen || !!search }"
+                        :title="$t('article.searchTodo')"
+                        :aria-label="$t('article.searchTodo')"
+                        @click="toggleSearch"
+                    >
+                        <font-awesome-icon icon="search" />
+                    </button>
+                    <input
+                        v-if="searchOpen"
+                        ref="searchInput"
+                        v-model="search"
+                        class="alp-search-input"
+                        type="text"
+                        :placeholder="$t('article.searchTodo')"
+                        @keyup.enter="reload"
+                        @keyup.esc="closeSearch"
+                    />
+                    <button v-if="searchOpen && search" type="button" class="alp-search-clear" @click="clearSearch">
+                        <font-awesome-icon icon="times" />
+                    </button>
+                </div>
+                <!--
+                    排序：直接复刻图床管理页那套「升 / 降序 + 字段带勾选」的下拉页。
+                    v1.4.3（需求「点击或鼠标放上去时展开」）：桌面端叠加悬停展开 / 移走收起，
+                    与图床管理页的排序下拉同一套做法（触屏只走点击）。
+                -->
+                <div class="alp-sort-wrap" @mouseenter="onSortHoverEnter" @mouseleave="onSortHoverLeave">
+                <el-dropdown ref="sortDropdown" class="alp-sort-drop" trigger="click" placement="bottom-end" @command="onSortField">
+                    <button type="button" class="alp-icon-btn" :title="$t('article.sortBy')">
+                        <font-awesome-icon :icon="order === 'asc' ? 'sort-amount-up' : 'sort-amount-down'" />
+                    </button>
+                    <template #dropdown>
+                        <el-dropdown-menu class="alp-sort-menu">
+                            <div v-if="sort !== 'default'" class="alp-sort-order">
+                                <el-radio-group v-model="order" size="small" @change="applySortOrder">
+                                    <el-radio-button label="asc">{{ $t('dashboard.sortAsc') }}</el-radio-button>
+                                    <el-radio-button label="desc">{{ $t('dashboard.sortDesc') }}</el-radio-button>
+                                </el-radio-group>
+                            </div>
+                            <el-divider v-if="sort !== 'default'" class="alp-sort-divider" />
+                            <el-dropdown-item
+                                v-for="o in todoSortOptions"
+                                :key="o.value"
+                                :command="o.value"
+                                :class="{ 'is-selected': sort === o.value }"
+                            >
+                                <span>{{ $t(o.label) }}</span>
+                                <font-awesome-icon v-if="sort === o.value" icon="check" class="alp-sort-check" />
+                            </el-dropdown-item>
+                        </el-dropdown-menu>
+                    </template>
+                </el-dropdown>
+                </div>
+                <button type="button" class="alp-icon-btn" :title="$t('memo.reload')" @click="reload">
+                    <font-awesome-icon icon="sync" />
                 </button>
-            </div>
-            <!-- v1.4.1.15（需求）：待办没有草稿/发布之分，一律视为已发布，状态筛选一并去掉 -->
-            <el-select v-if="type !== 'todo'" v-model="status" class="alp-select" size="small" @change="reload">
-                <el-option :label="$t('article.statusAll')" value="" />
-                <el-option :label="$t('article.statusDraft')" value="draft" />
-                <el-option :label="$t('article.statusPublished')" value="published" />
-            </el-select>
-            <el-select v-model="sort" class="alp-select alp-select-sort" size="small" @change="reload">
-                <!-- v1.4.2-2：待办默认用「未完成在前 + 截止时间升序」这套专用序 -->
-                <el-option v-if="type === 'todo'" :label="$t('article.sortDefault')" value="default" />
-                <el-option :label="$t('article.sortUpdated')" value="updated" />
-                <el-option :label="$t('article.sortCreated')" value="created" />
-                <el-option :label="$t('article.sortTitle')" value="title" />
-            </el-select>
-            <button type="button" class="alp-icon-btn" :title="$t('memo.reload')" @click="reload">
-                <font-awesome-icon icon="sync" />
-            </button>
+            </template>
+            <template v-else>
+                <div class="alp-search">
+                    <font-awesome-icon icon="search" class="alp-search-icon" />
+                    <input
+                        v-model="search"
+                        class="alp-search-input"
+                        type="text"
+                        :placeholder="$t('article.searchArticle')"
+                        @keyup.enter="reload"
+                    />
+                    <button v-if="search" type="button" class="alp-search-clear" @click="clearSearch">
+                        <font-awesome-icon icon="times" />
+                    </button>
+                </div>
+                <el-select v-model="status" class="alp-select" size="small" @change="reload">
+                    <el-option :label="$t('article.statusAll')" value="" />
+                    <el-option :label="$t('article.statusDraft')" value="draft" />
+                    <el-option :label="$t('article.statusPublished')" value="published" />
+                </el-select>
+                <el-select v-model="sort" class="alp-select alp-select-sort" size="small" @change="reload">
+                    <el-option :label="$t('article.sortUpdated')" value="updated" />
+                    <el-option :label="$t('article.sortCreated')" value="created" />
+                    <el-option :label="$t('article.sortTitle')" value="title" />
+                </el-select>
+                <button type="button" class="alp-icon-btn" :title="$t('memo.reload')" @click="reload">
+                    <font-awesome-icon icon="sync" />
+                </button>
+            </template>
         </div>
 
         <div v-if="trashMode" class="alp-banner" role="status">
@@ -67,6 +137,9 @@
                     class="alp-item"
                     :data-id="item.id"
                     :class="{ 'is-active': item.id === activeId, 'is-done': type === 'todo' && item.done }"
+                    :draggable="type === 'todo' && !trashMode"
+                    @dragstart="onDragStart(item, $event)"
+                    @dragend="onDragEnd"
                     @click="openItem(item)"
                 >
                     <!-- 待办：整篇勾选框（需求：每个标题名称前面有一个勾选框） -->
@@ -200,6 +273,11 @@
                                         <el-dropdown-item v-if="type === 'todo'" command="edit">
                                             {{ $t('article.edit') }}
                                         </el-dropdown-item>
+                                        <!-- v1.4.3（需求）：待办的更多菜单加「移动分类」 -->
+                                        <el-dropdown-item v-if="type === 'todo'" command="move">
+                                            <font-awesome-icon icon="folder-tree" class="alp-menu-icon" />
+                                            {{ $t('article.moveToFolder') }}
+                                        </el-dropdown-item>
                                         <!--
                                             v1.4.1.15（需求）：待办没有草稿 / 发布两态，列表行的「⋯」
                                             里也不该再给出这一项 —— 编辑页的发布按钮已经移除了，
@@ -217,6 +295,38 @@
                 </div>
             </template>
         </div>
+
+        <!--
+            v1.4.3（需求）：待办列表项的更多菜单 →「移动分类」。
+            用一个下拉树选目标分类（含「未分类」），确认后只改 folderId，
+            正文与勾选状态都不动。
+        -->
+        <el-dialog
+            v-model="moveDlg.open"
+            :title="$t('article.moveToFolder')"
+            width="380px"
+            append-to-body
+            class="alp-move-dialog"
+        >
+            <p class="alp-move-tip">{{ $t('article.moveToFolderTip', { title: moveDlg.title || $t('article.untitled') }) }}</p>
+            <el-tree-select
+                v-model="moveDlg.target"
+                :data="folderTreeOptions"
+                :props="{ value: 'value', label: 'label', children: 'children' }"
+                node-key="value"
+                check-strictly
+                default-expand-all
+                :render-after-expand="false"
+                class="alp-move-select"
+                popper-class="tp-folder-popper"
+            />
+            <template #footer>
+                <el-button size="small" @click="moveDlg.open = false">{{ $t('common.cancel') }}</el-button>
+                <el-button size="small" type="primary" :loading="moveDlg.busy" @click="confirmMove">
+                    {{ $t('common.confirm') }}
+                </el-button>
+            </template>
+        </el-dialog>
 
         <div v-if="list.length && hasMore" class="alp-more">
             <el-button size="small" :loading="loading" @click="loadMore">{{ $t('notes.loadMore') }}</el-button>
@@ -263,8 +373,10 @@ export default {
         hideActions: { type: Boolean, default: false },
         /** v1.4.2（需求）：连子分类的条目一起加载（移动端「含子类」勾选框） */
         deep: { type: Boolean, default: false },
+        /** v1.4.3：分类树（「移动分类」下拉的数据源；由宿主页面把树的 nodes 传进来） */
+        folders: { type: Array, default: () => [] },
     },
-    emits: ['edit', 'create', 'changed', 'loaded'],
+    emits: ['edit', 'create', 'changed', 'loaded', 'update:deep'],
     data() {
         return {
             list: [],
@@ -277,13 +389,65 @@ export default {
             loading: false,
             hasMore: false,
             search: '',
+            /** v1.4.3：待办的搜索框默认收起，只留一枚搜索图标 */
+            searchOpen: false,
             status: '',
             /* v1.4.1（需求）：待办按创建日期倒序；文章保持「最近更新」 */
             /* v1.4.2-2：待办改成专用默认序（未完成在前 + 截止时间升序），见后端 listTodoDefault */
             sort: this.type === 'todo' ? 'default' : 'updated',
+            /** v1.4.3：排序方向（默认排序不使用；其余字段按它排） */
+            order: 'desc',
+            /** v1.4.3：移动分类弹窗 */
+            moveDlg: { open: false, id: '', title: '', target: '__unfiled', busy: false },
+            /** v1.4.3：正在拖动的待办 id（给预览态用） */
+            dragId: '',
+            /** v1.4.3：排序下拉「悬停收起」的缓冲定时器 */
+            sortHoverLeaveTimer: null,
         };
     },
     computed: {
+        /** v1.4.3：首行「含子级」勾选框与宿主页的 includeSub 双向同步 */
+        deepModel: {
+            get() {
+                return !!this.deep;
+            },
+            set(v) {
+                this.$emit('update:deep', !!v);
+            },
+        },
+        /** v1.4.3：待办排序下拉的字段（与需求列的五项一一对应，外加默认排序） */
+        todoSortOptions() {
+            return [
+                { value: 'default', label: 'article.sortDefault' },
+                { value: 'name', label: 'article.sortName' },
+                { value: 'progress', label: 'article.sortProgress' },
+                { value: 'due', label: 'article.sortDue' },
+                { value: 'published', label: 'article.sortPublished' },
+                { value: 'updated', label: 'article.sortUpdated' },
+            ];
+        },
+        /**
+         * v1.4.3：移动分类下拉的树。
+         * 用 '__unfiled' 代表「未分类」（空串在 tree-select 里当没选，会误触发校验）。
+         */
+        folderTreeOptions() {
+            const byParent = new Map();
+            for (const f of this.folders || []) {
+                const p = String(f.parentId || '');
+                if (!byParent.has(p)) byParent.set(p, []);
+                byParent.get(p).push(f);
+            }
+            const build = (pid) =>
+                (byParent.get(pid) || []).map((f) => {
+                    const children = build(String(f.id));
+                    return {
+                        value: String(f.id),
+                        label: String(f.name || ''),
+                        children: children.length ? children : undefined,
+                    };
+                });
+            return [{ value: '__unfiled', label: this.$t('article.unfiled') }, ...build('')];
+        },
         trashMode() {
             return this.folderId === '__trash';
         },
@@ -316,6 +480,10 @@ export default {
     },
     mounted() {
         this.reload();
+    },
+    beforeUnmount() {
+        /* v1.4.3：别把悬停收起的定时器留在后台 */
+        this.clearSortHoverTimer();
     },
     methods: {
         /**
@@ -410,6 +578,8 @@ export default {
                     status: this.trashMode ? 'deleted' : this.status,
                     search: this.search,
                     sort: this.sort,
+                    /* v1.4.3：排序图标里的升 / 降序（'default' 排序不使用它） */
+                    order: this.sort === 'default' ? '' : this.order,
                     page: this.page,
                     pageSize: this.pageSize,
                 };
@@ -432,6 +602,67 @@ export default {
             this.search = '';
             this.reload();
         },
+        /* ── v1.4.3：图标化搜索 / 排序 ─────────────────────────── */
+        /** 点搜索图标展开输入框（已展开时聚焦，不收起 —— 收起交给 Esc / 关闭语义） */
+        toggleSearch() {
+            this.searchOpen = !this.searchOpen;
+            if (this.searchOpen) {
+                this.$nextTick(() => this.$refs.searchInput?.focus?.());
+            } else if (this.search) {
+                /* 收起时保留关键词但重新取一次，避免「看不见的关键词还在过滤」 */
+                this.search = '';
+                this.reload();
+            }
+        },
+        closeSearch() {
+            this.searchOpen = false;
+            if (this.search) {
+                this.search = '';
+                this.reload();
+            }
+        },
+        onSortField(field) {
+            if (this.sort === field) return;
+            this.sort = field;
+            this.reload();
+        },
+        /**
+         * v1.4.3：桌面端排序下拉「悬停即展开 / 移走即收起」。
+         * 只在真正带指针、能悬停的设备上启用（触屏 / 窄屏仍只走点击，避免和滚动打架）；
+         * 移走留 320ms 缓冲，指针移进浮层时不关闭 —— 浮层里还要点升降序和排序项。
+         */
+        onSortHoverEnter() {
+            if (!this.canHoverSort()) return;
+            this.clearSortHoverTimer();
+            const dd = this.$refs.sortDropdown;
+            if (dd && typeof dd.handleOpen === 'function') dd.handleOpen();
+        },
+        onSortHoverLeave() {
+            if (!this.canHoverSort()) return;
+            this.clearSortHoverTimer();
+            this.sortHoverLeaveTimer = setTimeout(() => {
+                this.sortHoverLeaveTimer = null;
+                if (document.querySelector('.alp-sort-menu:hover')) return;
+                const dd = this.$refs.sortDropdown;
+                if (dd && typeof dd.handleClose === 'function') dd.handleClose();
+            }, 320);
+        },
+        clearSortHoverTimer() {
+            if (this.sortHoverLeaveTimer) {
+                clearTimeout(this.sortHoverLeaveTimer);
+                this.sortHoverLeaveTimer = null;
+            }
+        },
+        canHoverSort() {
+            try {
+                return window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+            } catch (e) {
+                return false;
+            }
+        },
+        applySortOrder() {
+            this.reload();
+        },
         openItem(item) {
             if (this.trashMode) return;
             this.$emit('edit', item.id);
@@ -447,11 +678,20 @@ export default {
              * 这里只改计数、不重排列表：待办列表固定按创建时间倒序，
              * 勾选不该让条目跳位置（否则刚点的那条会从指下溜走）。
              */
+            /*
+             * v1.4.3（需求：勾选 / 取消勾选后要同时更新一次排序）
+             *
+             * 上一版刻意「只改计数、不重排」，理由是怕刚点的那条从指下溜走；
+             * 需求现在明确要求按当前排序重排 —— 默认序里未完成在前、已完成在后，
+             * 勾上之后它本就该挪到下面去。所以保存成功后重取一次列表，
+             * 统计随之由服务端重新聚合（不必再手工加减）。
+             */
             this.applyStatDelta(next);
             try {
                 const r = await updateArticle(item.id, { done: next });
                 if (r?.version) item.version = r.version;
                 this.$emit('changed');
+                await this.reload();
             } catch (e) {
                 item.done = !next;
                 // 保存失败要连统计一起回滚，否则底部会一直多算 / 少算一条
@@ -473,6 +713,11 @@ export default {
             /* v1.4.2-2：待办的「编辑」收进「⋯」菜单后，从同一个入口进编辑页 */
             if (cmd === 'edit') {
                 this.$emit('edit', item.id);
+                return;
+            }
+            /* v1.4.3：移动分类 —— 只改分类，不动正文 */
+            if (cmd === 'move') {
+                this.openMove(item);
                 return;
             }
             if (cmd === 'togglePublish') {
@@ -507,8 +752,59 @@ export default {
                 }
             }
         },
-        async restore(item) {
+        /* ── v1.4.3：移动分类 / 拖拽到分类 ───────────────────── */
+        openMove(item) {
+            this.moveDlg = {
+                open: true,
+                id: String(item.id || ''),
+                title: String(item.title || ''),
+                target: item.folderId ? String(item.folderId) : '__unfiled',
+                busy: false,
+            };
+        },
+        async confirmMove() {
+            const id = String(this.moveDlg.id || '');
+            if (!id) return;
+            const target = String(this.moveDlg.target || '__unfiled');
+            const folderId = target === '__unfiled' ? '' : target;
+            this.moveDlg.busy = true;
             try {
+                await updateArticle(id, { folderId });
+                ElMessage.success(this.$t('article.movedToFolder'));
+                this.moveDlg.open = false;
+                this.reload();
+                this.$emit('changed');
+            } catch (e) {
+                ElMessage.error(articleError(e).message || this.$t('article.saveFail'));
+            } finally {
+                this.moveDlg.busy = false;
+            }
+        },
+        /**
+         * 拖动待办行：把 id 塞进 dataTransfer，并留一份在 window 上。
+         * 留副本是因为部分浏览器在 dragover 阶段读不到 getData（安全限制），
+         * 但读取 types 是允许的 —— 目标端两级都用得上。
+         */
+        onDragStart(item, ev) {
+            if (this.type !== 'todo' || this.trashMode) return;
+            const id = String(item.id || '');
+            try {
+                ev.dataTransfer.setData('application/x-gohub-article', id);
+                ev.dataTransfer.setData('text/plain', id);
+                ev.dataTransfer.effectAllowed = 'move';
+            } catch (e) {
+                /* 忽略：下面还有 window 副本兜底 */
+            }
+            window.__gohubDragArticleId = id;
+            this.dragId = id;
+            ev.currentTarget?.classList?.add('is-dragging');
+        },
+        onDragEnd(ev) {
+            window.__gohubDragArticleId = '';
+            this.dragId = '';
+            ev?.currentTarget?.classList?.remove('is-dragging');
+        },
+        async restore(item) {            try {
                 await restoreArticle(item.id);
                 ElMessage.success(this.$t('article.restored'));
                 this.reload();
@@ -594,6 +890,108 @@ export default {
 }
 .alp-select-sort {
     width: 104px;
+}
+/* v1.4.3：待办工具条 —— 含子级勾选框 / 图标式搜索 / 排序下拉 */
+.alp-sub {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex: 0 0 auto;
+    font-size: 12px;
+    color: var(--el-text-color-regular);
+    cursor: pointer;
+    user-select: none;
+}
+.alp-sub :deep(.el-checkbox) {
+    height: auto;
+    margin-right: 0;
+}
+.alp-sub-text {
+    white-space: nowrap;
+}
+.alp-search {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    height: 30px;
+    padding: 0 10px;
+    border-radius: 8px;
+    background: var(--el-fill-color-light);
+}
+/* 收起态：只剩一枚图标，背景透明，不占宽度 */
+.alp-search:not(.is-open) {
+    flex: 0 0 auto;
+    padding: 0 6px;
+    background: transparent;
+}
+.alp-search-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--el-text-color-regular);
+    font-size: 12px;
+    cursor: pointer;
+}
+.alp-search-toggle:hover,
+.alp-search-toggle.is-active {
+    color: var(--el-color-primary);
+    background: var(--el-fill-color);
+}
+/* v1.4.3：排序下拉的悬停热区（与按钮同宽，不额外占位） */
+.alp-sort-wrap {
+    display: inline-flex;
+    flex: 0 0 auto;
+}
+
+.alp-sort-drop {
+    flex: 0 0 auto;
+}
+.alp-sort-menu {
+    min-width: 190px;
+}
+.alp-sort-order {
+    padding: 2px 12px 8px;
+    text-align: center;
+}
+.alp-sort-divider {
+    margin: 0 0 6px !important;
+}
+.alp-sort-menu :deep(.el-dropdown-menu__item) {
+    justify-content: space-between;
+}
+.alp-sort-menu :deep(.el-dropdown-menu__item.is-selected) {
+    color: var(--primary-color-accent, var(--el-color-primary));
+}
+.alp-sort-check {
+    width: 12px;
+    margin-left: 16px;
+}
+.alp-menu-icon {
+    width: 12px;
+    margin-right: 6px;
+}
+.alp-move-tip {
+    margin: 0 0 10px;
+    font-size: 12.5px;
+    color: var(--el-text-color-secondary);
+    word-break: break-all;
+}
+.alp-move-select {
+    width: 100%;
+}
+/* 拖动中的行：半透明 + 虚线，明确「正在搬」 */
+.alp-item.is-dragging {
+    opacity: 0.45;
+    outline: 1px dashed var(--el-color-primary);
+    outline-offset: -1px;
 }
 .alp-icon-btn {
     width: 30px;

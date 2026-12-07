@@ -61,22 +61,31 @@
             <button
                 type="button"
                 class="aft-fixed-item"
-                :class="{ 'is-active': active === '__all' }"
+                :class="{ 'is-active': active === '__all', 'is-drop-target': dropId === '__all' }"
                 @click="$emit('select', '__all')"
+                @dragover.prevent="onDragOver('__all', $event)"
+                @dragleave="onDragLeave('__all')"
+                @drop.prevent.stop="onDropTo('__all', $event)"
             >
                 <font-awesome-icon :icon="type === 'todo' ? 'list-check' : 'file-lines'" class="aft-fixed-icon" />
                 <span class="aft-fixed-name">{{ type === 'todo' ? $t('article.allTodos') : $t('article.allArticles') }}</span>
-                <span v-if="total" class="aft-count">{{ total }}</span>
+                <!-- v1.4.3（需求）：待办改成「完成数量/存在数量」 -->
+                <span v-if="type === 'todo' && total" class="aft-count">{{ doneTotal }}/{{ total }}</span>
+                <span v-else-if="total" class="aft-count">{{ total }}</span>
             </button>
             <button
                 type="button"
                 class="aft-fixed-item"
-                :class="{ 'is-active': active === '__unfiled' }"
+                :class="{ 'is-active': active === '__unfiled', 'is-drop-target': dropId === '__unfiled' }"
                 @click="$emit('select', '__unfiled')"
+                @dragover.prevent="onDragOver('__unfiled', $event)"
+                @dragleave="onDragLeave('__unfiled')"
+                @drop.prevent.stop="onDropTo('__unfiled', $event)"
             >
                 <font-awesome-icon icon="folder-open" class="aft-fixed-icon" />
                 <span class="aft-fixed-name">{{ $t('article.unfiled') }}</span>
-                <span v-if="unfiled" class="aft-count">{{ unfiled }}</span>
+                <span v-if="type === 'todo' && unfiled" class="aft-count">{{ unfiledDone }}/{{ unfiled }}</span>
+                <span v-else-if="unfiled" class="aft-count">{{ unfiled }}</span>
             </button>
         </div>
 
@@ -99,7 +108,13 @@
                 @node-drop="onNodeDrop"
             >
                 <template #default="{ node, data }">
-                    <div class="aft-node" :class="{ 'is-current': data.id === active }">
+                    <div
+                        class="aft-node"
+                        :class="{ 'is-current': data.id === active, 'is-drop-target': dropId === String(data.id) }"
+                        @dragover.prevent="onDragOver(String(data.id), $event)"
+                        @dragleave="onDragLeave(String(data.id))"
+                        @drop.prevent.stop="onDropTo(String(data.id), $event)"
+                    >
                         <span class="aft-node-main" @click.stop="onNodeClick(data)">
                             <font-awesome-icon
                                 :icon="node.expanded && hasChildren(data) ? 'folder-open' : 'folder'"
@@ -107,7 +122,9 @@
                             />
                             <span class="aft-node-name" :title="data.name">{{ data.name }}</span>
                         </span>
-                        <span v-if="data.totalCount" class="aft-count">{{ data.totalCount }}</span>
+                        <!-- v1.4.3（需求）：待办分类名后面显示「完成数量/存在数量」 -->
+                        <span v-if="type === 'todo' && data.totalCount" class="aft-count">{{ data.doneCount || 0 }}/{{ data.totalCount }}</span>
+                        <span v-else-if="data.totalCount" class="aft-count">{{ data.totalCount }}</span>
                         <el-dropdown
                             trigger="click"
                             class="aft-node-more"
@@ -163,7 +180,7 @@
 <script>
 import { ElMessage, ElMessageBox } from 'element-plus';
 import ChangeInstanceDialog from '@/components/ChangeInstanceDialog.vue';
-import { fetchFolders, createFolder, updateFolder, deleteFolder, reorderFolders, changeFolderInstance, articleError } from '@/utils/articleApi';
+import { fetchFolders, createFolder, updateFolder, deleteFolder, reorderFolders, changeFolderInstance, updateArticle, articleError } from '@/utils/articleApi';
 
 export default {
     name: 'ArticleFolderTree',
@@ -181,6 +198,11 @@ export default {
             nodes: [],
             unfiled: 0,
             total: 0,
+            /** v1.4.3：已完成数（分类名后显示「完成/存在」用） */
+            unfiledDone: 0,
+            doneTotal: 0,
+            /** v1.4.3：拖动待办经过的分类（高亮提示「松手就放这儿」） */
+            dropId: '',
             search: '',
             expandedKeys: [],
             allExpanded: false,
@@ -223,6 +245,8 @@ export default {
                 this.nodes = Array.isArray(r?.nodes) ? r.nodes : [];
                 this.unfiled = Number(r?.unfiled) || 0;
                 this.total = Number(r?.total) || 0;
+                this.unfiledDone = Number(r?.unfiledDone) || 0;
+                this.doneTotal = Number(r?.doneTotal) || 0;
                 this.$emit('loaded', { nodes: this.nodes, unfiled: this.unfiled, total: this.total });
             } catch (e) {
                 this.nodes = [];
@@ -359,8 +383,53 @@ export default {
                 ElMessage.error(articleError(e).message || this.$t('article.saveFail'));
             }
         },
-        async onNodeDrop(dragging, drop, type) {
-            /*
+        /* ── v1.4.3：从待办列表拖一条过来，落到这个分类 ───────── */
+        /**
+         * 只有「列表行」拖过来才接：dataTransfer 里带 application/x-gohub-article，
+         * 或者 window 上的兜底副本（dragover 阶段读不到 getData 的浏览器）。
+         * 分类树自身的拖拽（换位 / 换父级）走 el-tree 那套 node-drop，不经过这里。
+         */
+        isArticleDrag(ev) {
+            const dt = ev?.dataTransfer;
+            if (dt && Array.isArray(dt.types) && dt.types.includes('application/x-gohub-article')) return true;
+            return !!window.__gohubDragArticleId;
+        },
+        onDragOver(folderId, ev) {
+            if (!this.isArticleDrag(ev)) return;
+            try {
+                ev.dataTransfer.dropEffect = 'move';
+            } catch (e) {
+                /* 忽略 */
+            }
+            this.dropId = String(folderId);
+        },
+        onDragLeave(folderId) {
+            if (this.dropId === String(folderId)) this.dropId = '';
+        },
+        async onDropTo(folderId, ev) {
+            this.dropId = '';
+            if (!this.isArticleDrag(ev)) return;
+            let id = '';
+            try {
+                id = String(ev.dataTransfer.getData('application/x-gohub-article') || '');
+            } catch (e) {
+                id = '';
+            }
+            if (!id) id = String(window.__gohubDragArticleId || '');
+            window.__gohubDragArticleId = '';
+            if (!id) return;
+            const target = String(folderId || '');
+            const folderIdValue = target === '__unfiled' || target === '__all' ? '' : target;
+            try {
+                await updateArticle(id, { folderId: folderIdValue });
+                ElMessage.success(this.$t('article.movedToFolder'));
+                await this.reload();
+                this.$emit('changed');
+            } catch (e) {
+                ElMessage.error(articleError(e).message || this.$t('article.saveFail'));
+            }
+        },
+        async onNodeDrop(dragging, drop, type) {            /*
              * 拖拽的两件事：
              *   · inner  → 移动进目标分类（改 parentId，排到末尾）；
              *   · before / after → 同级换位（改 sort）。
@@ -515,6 +584,14 @@ export default {
     font-size: 11px;
     color: var(--el-text-color-placeholder);
     font-variant-numeric: tabular-nums;
+}
+/* v1.4.3：拖动待办经过时的落点提示（与「当前分类」的选中态区分开：这里是虚线框） */
+.aft-node.is-drop-target,
+.aft-fixed-item.is-drop-target {
+    background: var(--el-color-primary-light-9, rgba(64, 158, 255, 0.1));
+    outline: 1px dashed var(--el-color-primary);
+    outline-offset: -1px;
+    border-radius: 7px;
 }
 .aft-tree {
     flex: 1 1 auto;

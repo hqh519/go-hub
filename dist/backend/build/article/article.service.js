@@ -20,6 +20,44 @@ function asInt(v, d = 0) {
     return Number.isFinite(n) ? Math.trunc(n) : d;
 }
 const MAX_HISTORY = 100;
+const REPEAT_UNITS = ['day', 'week', 'month', 'quarter', 'year'];
+const MAX_REPEAT_PER_SOURCE = 12;
+const MAX_REPEAT_PER_CALL = 40;
+function normalizeRepeatUnit(v) {
+    const s = String(v ?? '').trim().toLowerCase();
+    return REPEAT_UNITS.includes(s) ? s : '';
+}
+function addRepeatInterval(base, every, unit) {
+    const d = new Date(base.getTime());
+    const n = Math.max(1, asInt(every, 1));
+    if (unit === 'day') {
+        d.setDate(d.getDate() + n);
+        return d;
+    }
+    if (unit === 'week') {
+        d.setDate(d.getDate() + n * 7);
+        return d;
+    }
+    const months = unit === 'month' ? n : unit === 'quarter' ? n * 3 : n * 12;
+    const day = d.getDate();
+    d.setDate(1);
+    d.setMonth(d.getMonth() + months);
+    const lastDay = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+    d.setDate(Math.min(day, lastDay));
+    return d;
+}
+function repeatAnchorOf(row) {
+    return row.dueAt || row.publishedAt || row.createdAt;
+}
+function nextRepeatFrom(anchor, every, unit, now) {
+    let next = addRepeatInterval(anchor, every, unit);
+    let guard = 0;
+    while (next.getTime() <= now.getTime() && guard < 240) {
+        next = addRepeatInterval(next, every, unit);
+        guard += 1;
+    }
+    return next;
+}
 function timeOf(v) {
     if (!v)
         return 0;
@@ -27,6 +65,7 @@ function timeOf(v) {
     return Number.isFinite(t) ? t : 0;
 }
 let ArticleService = class ArticleService {
+    repeatLock = Promise.resolve();
     LIST_SELECT = {
         id: true,
         type: true,
@@ -46,6 +85,8 @@ let ArticleService = class ArticleService {
         author: true,
         dueAt: true,
         completedAt: true,
+        repeatEvery: true,
+        repeatUnit: true,
         createdAt: true,
         updatedAt: true,
         publishedAt: true,
@@ -56,14 +97,19 @@ let ArticleService = class ArticleService {
         const [folders, rows] = await Promise.all([
             prisma_1.prisma.articleFolder.findMany({ where, orderBy: [{ sort: 'asc' }, { createdAt: 'asc' }] }),
             prisma_1.prisma.article.groupBy({
-                by: ['folderId'],
+                by: ['folderId', 'done'],
                 where: { author: viewer, instanceId, type, status: { not: 'deleted' } },
                 _count: { _all: true },
             }),
         ]);
         const direct = new Map();
+        const directDone = new Map();
         for (const r of rows) {
-            direct.set(String(r.folderId || ''), Number(r._count?._all || 0));
+            const key = String(r.folderId || '');
+            const n = Number(r._count?._all || 0);
+            direct.set(key, (direct.get(key) || 0) + n);
+            if (r.done)
+                directDone.set(key, (directDone.get(key) || 0) + n);
         }
         const nodes = folders.map((f) => ({
             id: String(f.id),
@@ -72,26 +118,35 @@ let ArticleService = class ArticleService {
             sort: asInt(f.sort),
             type: String(f.type || type),
             directCount: direct.get(String(f.id)) || 0,
+            directDone: directDone.get(String(f.id)) || 0,
+            doneCount: 0,
             totalCount: 0,
             createdAt: timeOf(f.createdAt),
         }));
         const byId = new Map(nodes.map((n) => [n.id, n]));
-        for (const n of nodes)
+        for (const n of nodes) {
             n.totalCount = n.directCount;
+            n.doneCount = n.directDone;
+        }
         for (const n of nodes) {
             let cur = n.parentId ? byId.get(n.parentId) : undefined;
             let guard = 0;
             while (cur && guard < 64) {
                 cur.totalCount += n.directCount;
+                cur.doneCount += n.directDone;
                 cur = cur.parentId ? byId.get(cur.parentId) : undefined;
                 guard += 1;
             }
         }
+        const total = nodes.reduce((s, n) => s + n.directCount, 0) + (direct.get('') || 0);
+        const doneTotal = nodes.reduce((s, n) => s + n.directDone, 0) + (directDone.get('') || 0);
         return {
             type,
             nodes,
             unfiled: direct.get('') || 0,
-            total: nodes.reduce((s, n) => s + n.directCount, 0) + (direct.get('') || 0),
+            unfiledDone: directDone.get('') || 0,
+            total,
+            doneTotal,
         };
     }
     async createFolder(viewer, instanceId, input) {
@@ -238,6 +293,8 @@ let ArticleService = class ArticleService {
     async listArticles(input) {
         const { viewer, instanceId } = input;
         const type = (0, article_util_1.normalizeArticleType)(input.type);
+        if (type === 'todo')
+            await this.ensureRepeats(viewer, instanceId);
         const page = Math.max(1, asInt(input.page, 1));
         const pageSize = Math.min(200, Math.max(1, asInt(input.pageSize, 30)));
         const where = { author: viewer, instanceId, type };
@@ -262,13 +319,19 @@ let ArticleService = class ArticleService {
             ];
         }
         const sortKey = String(input.sort || (type === 'todo' ? 'default' : 'updated'));
+        const asc = String(input.order || '').toLowerCase() === 'asc';
+        const dir = asc ? 'asc' : 'desc';
         const orderBy = sortKey === 'created'
-            ? [{ createdAt: 'desc' }]
-            : sortKey === 'title'
-                ? [{ title: 'asc' }]
-                : sortKey === 'default'
-                    ? [{ createdAt: 'desc' }]
-                    : [{ updatedAt: 'desc' }];
+            ? [{ createdAt: dir }]
+            : sortKey === 'title' || sortKey === 'name'
+                ? [{ title: dir }]
+                : sortKey === 'due'
+                    ? [{ dueAt: { sort: dir, nulls: 'last' } }]
+                    : sortKey === 'published'
+                        ? [{ publishedAt: { sort: dir, nulls: 'last' } }]
+                        : sortKey === 'default'
+                            ? [{ createdAt: 'desc' }]
+                            : [{ updatedAt: dir }];
         const [total, doneRows] = await Promise.all([
             prisma_1.prisma.article.count({ where: where }),
             type === 'todo'
@@ -291,6 +354,9 @@ let ArticleService = class ArticleService {
         let rows;
         if (type === 'todo' && sortKey === 'default' && status !== 'deleted') {
             rows = await this.listTodoDefault(where, page, pageSize, undoneCount, doneCount);
+        }
+        else if (type === 'todo' && sortKey === 'progress' && status !== 'deleted') {
+            rows = await this.listTodoByProgress(where, page, pageSize, asc);
         }
         else {
             rows = (await prisma_1.prisma.article.findMany({
@@ -359,6 +425,8 @@ let ArticleService = class ArticleService {
                 coverName: coverMap.get(String(r.coverFileId || '')) || '',
                 dueAt: timeOf(r.dueAt),
                 completedAt: timeOf(r.completedAt),
+                repeatEvery: asInt(r.repeatEvery),
+                repeatUnit: String(r.repeatUnit || ''),
                 createdAt: timeOf(r.createdAt),
                 updatedAt: timeOf(r.updatedAt),
                 publishedAt: timeOf(r.publishedAt),
@@ -418,7 +486,162 @@ let ArticleService = class ArticleService {
         }
         return tail;
     }
+    async listTodoByProgress(where, page, pageSize, asc) {
+        const rows = (await prisma_1.prisma.article.findMany({
+            where: where,
+            select: { id: true, todoTotal: true, todoDone: true, createdAt: true },
+        }));
+        const rate = (r) => Number(r.todoTotal) > 0 ? Number(r.todoDone) / Number(r.todoTotal) : 0;
+        rows.sort((a, b) => {
+            const d = rate(a) - rate(b);
+            if (d !== 0)
+                return asc ? d : -d;
+            return b.createdAt.getTime() - a.createdAt.getTime();
+        });
+        const ids = rows.slice((page - 1) * pageSize, page * pageSize).map((r) => String(r.id));
+        if (!ids.length)
+            return [];
+        const full = (await prisma_1.prisma.article.findMany({
+            where: { id: { in: ids } },
+            select: this.LIST_SELECT,
+        }));
+        const map = new Map(full.map((r) => [String(r.id), r]));
+        return ids.map((id) => map.get(id)).filter(Boolean);
+    }
+    async ensureRepeats(viewer, instanceId) {
+        const run = this.repeatLock.then(() => this.ensureRepeatsInner(viewer, instanceId), () => this.ensureRepeatsInner(viewer, instanceId));
+        this.repeatLock = run.then(() => undefined, () => undefined);
+        await run;
+    }
+    async ensureRepeatsInner(viewer, instanceId) {
+        try {
+            const now = new Date();
+            const due = (await prisma_1.prisma.article.findMany({
+                where: {
+                    author: viewer,
+                    instanceId,
+                    type: 'todo',
+                    status: { not: 'deleted' },
+                    repeatNextAt: { not: null, lte: now },
+                },
+                orderBy: { repeatNextAt: 'asc' },
+                take: 20,
+            }));
+            if (!due.length)
+                return;
+            let budget = MAX_REPEAT_PER_CALL;
+            for (const src of due) {
+                if (budget <= 0)
+                    break;
+                budget -= await this.materializeRepeats(src, now, budget);
+            }
+        }
+        catch (e) {
+            app_log_1.appLog.warn('article', `重复待办补生成失败：${e.message}`);
+        }
+    }
+    async materializeRepeats(src, now, budget) {
+        const every = asInt(src.repeatEvery);
+        const unit = normalizeRepeatUnit(src.repeatUnit);
+        if (!every || !unit) {
+            await prisma_1.prisma.article.update({ where: { id: src.id }, data: { repeatNextAt: null } });
+            return 0;
+        }
+        const seriesId = String(src.repeatSeriesId || src.id);
+        if (!src.repeatSeriesId) {
+            await prisma_1.prisma.article.update({ where: { id: src.id }, data: { repeatSeriesId: seriesId } });
+        }
+        const source = (await prisma_1.prisma.article.findUnique({
+            where: { id: src.id },
+            include: { tabs: { orderBy: [{ sort: 'asc' }] }, tags: { include: { tag: true } } },
+        }));
+        if (!source)
+            return 0;
+        let made = 0;
+        let tailId = '';
+        let pointer = new Date(String(src.repeatNextAt));
+        while (pointer.getTime() <= now.getTime() && made < MAX_REPEAT_PER_SOURCE && made < budget) {
+            const occDue = pointer;
+            const nextPointer = addRepeatInterval(occDue, every, unit);
+            const dup = await prisma_1.prisma.article.findFirst({
+                where: { repeatSeriesId: seriesId, dueAt: occDue, status: { not: 'deleted' } },
+                select: { id: true },
+            });
+            if (dup) {
+                pointer = nextPointer;
+                continue;
+            }
+            const occ = await prisma_1.prisma.article.create({
+                data: {
+                    type: 'todo',
+                    title: source.title,
+                    excerpt: source.excerpt,
+                    note: source.note,
+                    content: source.content,
+                    folderId: source.folderId,
+                    status: 'published',
+                    done: false,
+                    completedAt: null,
+                    author: source.author,
+                    instanceId: source.instanceId,
+                    wordCount: source.wordCount,
+                    todoTotal: source.todoTotal,
+                    todoDone: source.todoDone,
+                    mood: source.mood || '',
+                    moodName: source.moodName || '',
+                    weather: source.weather || '',
+                    weatherName: source.weatherName || '',
+                    locationId: source.locationId || '',
+                    dueAt: occDue,
+                    publishedAt: occDue,
+                    repeatEvery: every,
+                    repeatUnit: unit,
+                    repeatNextAt: null,
+                    repeatSeriesId: seriesId,
+                    tabs: {
+                        create: (source.tabs || []).map((t, i) => ({
+                            title: String(t.title || (i === 0 ? '正文' : `页签${i + 1}`)),
+                            content: String(t.content || ''),
+                            sort: asInt(t.sort, i * 10),
+                            todoTotal: asInt(t.todoTotal),
+                            todoDone: asInt(t.todoDone),
+                            wordCount: asInt(t.wordCount),
+                        })),
+                    },
+                },
+            });
+            if (source.tags?.length) {
+                for (const link of source.tags) {
+                    const name = String(link?.tag?.name || '');
+                    if (!name)
+                        continue;
+                    try {
+                        const tag = await (0, tags_1.findOrCreateTag)(name, source.instanceId, 'todo');
+                        if (tag)
+                            await prisma_1.prisma.articleTag.create({ data: { articleId: occ.id, tagId: tag.id } });
+                    }
+                    catch (e) {
+                    }
+                }
+            }
+            made += 1;
+            tailId = occ.id;
+            pointer = nextPointer;
+        }
+        if (made && tailId) {
+            await prisma_1.prisma.article.update({ where: { id: tailId }, data: { repeatNextAt: pointer } });
+            await prisma_1.prisma.article.update({ where: { id: src.id }, data: { repeatNextAt: null } });
+        }
+        else {
+            await prisma_1.prisma.article.update({ where: { id: src.id }, data: { repeatNextAt: pointer } });
+        }
+        if (made) {
+            app_log_1.appLog.info('article', `重复待办补生成 ${made} 条（序列 ${seriesId}，每 ${every}${unit}）`, `${source.author}@${source.instanceId || 'default'}`);
+        }
+        return made;
+    }
     async getArticle(viewer, instanceId, id) {
+        await this.ensureRepeats(viewer, instanceId);
         const row = await prisma_1.prisma.article.findFirst({
             where: { id, author: viewer, instanceId },
             include: {
@@ -472,6 +695,10 @@ let ArticleService = class ArticleService {
                 markerName: String(row.markers?.[0]?.marker?.name || ''),
                 location: String(row.placeName || ''),
                 dueAt: timeOf(row.dueAt),
+                repeatEvery: asInt(row.repeatEvery),
+                repeatUnit: String(row.repeatUnit || ''),
+                repeatNextAt: timeOf(row.repeatNextAt),
+                repeatSeriesId: String(row.repeatSeriesId || ''),
                 createdAt: timeOf(row.createdAt),
                 updatedAt: timeOf(row.updatedAt),
                 publishedAt: timeOf(row.publishedAt),
@@ -590,8 +817,53 @@ let ArticleService = class ArticleService {
             if (status === 'published' && !row.publishedAt)
                 data.publishedAt = new Date();
         }
+        let repeatOff = false;
+        if (input.repeatEvery !== undefined || input.repeatUnit !== undefined) {
+            const everyRaw = input.repeatEvery === undefined ? asInt(row.repeatEvery) : asInt(input.repeatEvery);
+            const unitRaw = input.repeatUnit === undefined ? String(row.repeatUnit || '') : input.repeatUnit;
+            const every = Math.min(999, Math.max(0, everyRaw));
+            const unit = normalizeRepeatUnit(unitRaw);
+            if (!every || !unit) {
+                data.repeatEvery = null;
+                data.repeatUnit = null;
+                data.repeatNextAt = null;
+                repeatOff = true;
+            }
+            else {
+                const anchor = (data.dueAt instanceof Date ? data.dueAt : row.dueAt) || row.publishedAt || row.createdAt;
+                data.repeatEvery = every;
+                data.repeatUnit = unit;
+                if (!row.repeatSeriesId)
+                    data.repeatSeriesId = String(row.id);
+                const seriesId = String(row.repeatSeriesId || row.id);
+                const otherTail = await prisma_1.prisma.article.findFirst({
+                    where: {
+                        repeatSeriesId: seriesId,
+                        repeatNextAt: { not: null },
+                        id: { not: row.id },
+                        status: { not: 'deleted' },
+                    },
+                    select: { id: true },
+                });
+                if (!otherTail)
+                    data.repeatNextAt = nextRepeatFrom(anchor, every, unit, new Date());
+            }
+        }
+        else if (input.dueAt !== undefined && asInt(row.repeatEvery) > 0 && row.repeatNextAt) {
+            const unit = normalizeRepeatUnit(row.repeatUnit);
+            if (unit) {
+                const anchor = (data.dueAt instanceof Date ? data.dueAt : null) || row.publishedAt || row.createdAt;
+                data.repeatNextAt = nextRepeatFrom(anchor, asInt(row.repeatEvery), unit, new Date());
+            }
+        }
         data.version = asInt(row.version, 1) + 1;
         const updated = await prisma_1.prisma.article.update({ where: { id }, data: data });
+        if (repeatOff) {
+            const seriesId = String(row.repeatSeriesId || row.id);
+            await prisma_1.prisma.article
+                .updateMany({ where: { repeatSeriesId: seriesId, status: { not: 'deleted' } }, data: { repeatNextAt: null } })
+                .catch(() => undefined);
+        }
         if (input.markerName !== undefined) {
             try {
                 const name = String(input.markerName ?? '').trim().slice(0, 120);
@@ -718,6 +990,51 @@ let ArticleService = class ArticleService {
             version: asInt(fresh?.version, 1),
             updatedAt: timeOf(fresh?.updatedAt),
             done: !!fresh?.done,
+        };
+    }
+    async repeatHistory(viewer, instanceId, id) {
+        const row = (await prisma_1.prisma.article.findFirst({
+            where: { id, author: viewer, instanceId },
+            select: {
+                id: true,
+                repeatSeriesId: true,
+                repeatEvery: true,
+                repeatUnit: true,
+                repeatNextAt: true,
+                createdAt: true,
+            },
+        }));
+        if (!row)
+            return { error: '文章不存在' };
+        await this.ensureRepeats(viewer, instanceId);
+        const seriesId = String(row.repeatSeriesId || row.id);
+        const rows = (await prisma_1.prisma.article.findMany({
+            where: { author: viewer, instanceId, type: 'todo', OR: [{ repeatSeriesId: seriesId }, { id: seriesId }] },
+            orderBy: [{ createdAt: 'asc' }],
+            select: {
+                id: true,
+                title: true,
+                done: true,
+                completedAt: true,
+                dueAt: true,
+                createdAt: true,
+                repeatNextAt: true,
+            },
+        }));
+        return {
+            seriesId,
+            repeatEvery: asInt(row.repeatEvery),
+            repeatUnit: String(row.repeatUnit || ''),
+            nextAt: timeOf(row.repeatNextAt),
+            list: rows.map((r, i) => ({
+                id: String(r.id),
+                index: i + 1,
+                title: String(r.title || ''),
+                done: !!r.done,
+                completedAt: timeOf(r.completedAt),
+                dueAt: timeOf(r.dueAt),
+                createdAt: timeOf(r.createdAt),
+            })),
         };
     }
     parseHistoryTabs(raw) {

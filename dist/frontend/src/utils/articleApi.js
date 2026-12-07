@@ -171,6 +171,15 @@ export async function restoreArticleHistory(id, hid) {
 }
 
 /**
+ * v1.4.3：重复待办的「历史」——同一序列历次出现与勾选状态。
+ * 服务端按 repeatSeriesId 把整条序列取出来（含第一条源记录），按出现顺序编号。
+ */
+export async function fetchArticleRepeatHistory(id) {
+  const res = await axios.get(`/api/article/${encodeURIComponent(id)}/repeat-history`, { params: { instanceId: inst() } });
+  return unwrap(res);
+}
+
+/**
  * 给 MemoEditor 用的适配器（v1.4.0）。
  *
  * 编辑器的保存语义是「保存这一篇的正文」，落到文章板块就是「保存当前页签」：

@@ -1562,6 +1562,8 @@
             v-model="pickerVisible"
             :instance-id="instanceId"
             :upload-kind="docKind || 'memo'"
+            :allow-external="true"
+            :auto-confirm-upload="true"
             @confirm="onPicked"
         />
 
@@ -8631,7 +8633,7 @@ export default {
                 const rawUrl = String(f?.url || f?.src || '');
                 const src = rawUrl || (id ? `/file/${encodeURIComponent(id)}` : '');
                 if (!src) continue;
-                const mime = String(f.mime || f.type || '');
+                const mime = String(f.mime || f.type || '') || guessMimeByName(String(f.originalName || f.fileName || f.name || ''));
                 const name = String(f.originalName || f.fileName || f.name || id || '附件');
                 const kind = f.mediaKind === 'other' ? 'file' : f.mediaKind || mediaKindOfMime(mime);
                 if (kind === 'image') {

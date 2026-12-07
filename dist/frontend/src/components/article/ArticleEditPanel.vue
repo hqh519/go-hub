@@ -123,6 +123,47 @@
                             </el-select>
                         </label>
                         <!--
+                            v1.4.3（需求）：待办「重复」——数值 + 周期（天/周/月/季/年）。
+                            放在附属信息里，与分类同排；「查看历史」弹窗列出历次出现与勾选状态。
+                        -->
+                        <div v-if="type === 'todo'" class="aep-field aep-repeat">
+                            <span class="aep-label">{{ $t('article.repeat') }}</span>
+                            <div class="aep-repeat-row">
+                                <span class="aep-repeat-on">{{ $t('article.repeatEvery') }}</span>
+                                <el-input-number
+                                    v-model="form.repeatEvery"
+                                    class="aep-repeat-num"
+                                    size="small"
+                                    :min="0"
+                                    :max="999"
+                                    :step="1"
+                                    step-strictly
+                                    controls-position="right"
+                                    @change="onRepeatChange"
+                                />
+                                <el-select
+                                    v-model="form.repeatUnit"
+                                    class="aep-repeat-unit"
+                                    size="small"
+                                    :disabled="!form.repeatEvery"
+                                    @change="onRepeatChange"
+                                >
+                                    <el-option v-for="u in repeatUnits" :key="u.value" :label="u.label" :value="u.value" />
+                                </el-select>
+                                <button
+                                    type="button"
+                                    class="aep-mini aep-repeat-hist"
+                                    :disabled="!form.repeatEvery"
+                                    @click="openRepeatHistory"
+                                >
+                                    {{ $t('article.repeatHistory') }}
+                                </button>
+                            </div>
+                            <p class="aep-repeat-tip">
+                                {{ repeatNextText || $t('article.repeatTip') }}
+                            </p>
+                        </div>
+                        <!--
                             v1.4.2.1（需求）：标签改由编辑器渲染，位置在编辑区下方「标记」行的下一行
                             （与待办、记事完全一致）。这里不再单独放一个标签输入框，
                             否则同一篇文章会出现两个标签入口，且两边的候选列表互不同步。
@@ -130,6 +171,32 @@
                     </div>
                 </div>
             </div>
+
+            <!-- v1.4.3：重复历史弹窗（历次出现的勾选状态） -->
+            <el-dialog
+                v-model="repeatDlg.open"
+                :title="$t('article.repeatHistoryTitle')"
+                width="440px"
+                append-to-body
+                class="aep-repeat-dialog"
+            >
+                <p class="aep-repeat-hist-tip">
+                    {{ $t('article.repeatTimes', { n: repeatDlg.every || 1, unit: repeatUnitLabel(repeatDlg.unit) }) }}
+                    · {{ $t('article.repeatHistoryTip', { n: repeatDlg.list.length, done: repeatDoneCount }) }}
+                </p>
+                <div v-loading="repeatDlg.loading" class="aep-repeat-hist-body">
+                    <p v-if="!repeatDlg.list.length && !repeatDlg.loading" class="aep-repeat-hist-empty">
+                        {{ $t('article.repeatHistoryEmpty') }}
+                    </p>
+                    <div v-for="it in repeatDlg.list" :key="it.id" class="aep-repeat-hist-item">
+                        <span class="aep-repeat-hist-idx">{{ $t('article.repeatIndex', { n: it.index }) }}</span>
+                        <span class="aep-repeat-hist-date">{{ fmtRepeatDate(it) }}</span>
+                        <span class="aep-repeat-hist-state" :class="{ 'is-done': it.done }">
+                            {{ it.done ? $t('article.repeatDone') : $t('article.repeatUndone') }}
+                        </span>
+                    </div>
+                </div>
+            </el-dialog>
 
             <!-- 正文 + 右侧页签 -->
             <div class="aep-work">
@@ -171,13 +238,19 @@
                             两端同一个位置，习惯不用切换；标题行因此只剩「页签」两个字。
                         -->
                     </div>
-                    <div class="aep-tabs-list">
+                    <div class="aep-tabs-list" ref="tabsList">
                         <div
                             v-for="(t, i) in tabs"
                             :key="t.id || `tab-${i}`"
                             class="aep-tab"
-                            :class="{ 'is-active': i === activeTab }"
+                            :data-tab-index="i"
+                            :class="{
+                                'is-active': i === activeTab,
+                                'is-dragging': dragTab.active && dragTab.index === i,
+                                'is-drop': dragTab.active && dragTab.to === i && dragTab.index !== i,
+                            }"
                             @click="onTabClick(i)"
+                            @mousedown="onTabMouseDown(i, $event)"
                             @touchstart.passive="onTabPressStart(i, $event)"
                             @touchmove.passive="onTabPressMove($event)"
                             @touchend="onTabPressEnd(i, $event)"
@@ -222,6 +295,11 @@
                         </button>
                     </div>
                     <p class="aep-tabs-tip">{{ isMobile ? $t('article.tabTipMobile') : $t('article.tabTip') }}</p>
+                    <!--
+                        v1.4.3（需求）：除正文页签外可以长按拖动排序。
+                        移动端长按已有「改名 / 删除」菜单，再挂拖动会互相抢手势，所以只在桌面端提示。
+                    -->
+                    <p v-if="!isMobile" class="aep-tabs-tip aep-tabs-tip-drag">{{ $t('article.tabDragTip') }}</p>
                 </aside>
             </div>
 
@@ -279,6 +357,7 @@ import {
     fetchArticleHistory,
     fetchArticleHistoryItem,
     restoreArticleHistory,
+    fetchArticleRepeatHistory,
     articleError,
 } from '@/utils/articleApi';
 import { DEFAULT_TOOLBAR_LINES } from '@/utils/memoEditorConfig';
@@ -337,6 +416,9 @@ export default {
                 location: '',
                 /* v1.4.1.1：截止时间（毫秒时间戳，0 = 不设截止） */
                 dueAt: 0,
+                /* v1.4.3：重复（数值 + 单位；0 / '' = 不重复） */
+                repeatEvery: 0,
+                repeatUnit: 'week',
             },
             version: 1,
             /** v1.4.1.1：待办编辑区的「保存时间」用（编辑器的元信息行要显示） */
@@ -371,6 +453,10 @@ export default {
             /** v1.4.1：移动端长按页签的操作菜单 */
             tabMenu: { open: false, index: -1 },
             pressTimer: null,
+            /** v1.4.3：桌面端页签长按拖动的计时器（到点才把 dragTab.active 置真） */
+            tabDragTimer: null,
+            /** v1.4.3：拖动结束后挡掉随之而来的那一次 click */
+            suppressTabClick: false,
             pressFired: false,
             pressStart: { x: 0, y: 0 },
             /**
@@ -386,6 +472,21 @@ export default {
              * 只有手机上才启用；桌面端保持常显，避免多一坨会动的像素。
              */
             barsHidden: false,
+            /**
+             * v1.4.3（需求：待办「重复」）：
+             * 服务端算出的「下一次到点时间」（毫秒时间戳，0 = 没配重复或还没算）。
+             * 前端不自己推算 —— 月 / 季 / 年要按自然月夹月末，两边各算一次必然对不上。
+             */
+            repeatNextAt: 0,
+            /** v1.4.3：重复历史弹窗（历次出现 + 勾选状态） */
+            repeatDlg: { open: false, every: 0, unit: '', loading: false, list: [] },
+            /**
+             * v1.4.3（需求：页签可长按拖动排序）：
+             * index = 正在拖的那一页，to = 松手后落到的位置。
+             * active 只有「长按满 340ms 且没移动」才置真 —— 否则一次普通点击就会被当成拖拽，
+             * 点页签切页会变得时灵时不灵。
+             */
+            dragTab: { index: -1, from: -1, to: -1, active: false, startY: 0 },
         };
     },
     computed: {
@@ -456,6 +557,29 @@ export default {
             if (days >= 1) return { text: this.$t('article.dueDays', { n: days }), overdue: false, urgent: false };
             const hours = Math.max(1, Math.floor(diff / 3600000));
             return { text: this.$t('article.dueHours', { n: hours }), overdue: false, urgent: true };
+        },
+        /**
+         * v1.4.3（需求：待办「重复」）：
+         * 周期单位的候选。写成 computed 而不是 data —— 语言切换后要立刻变，
+         * 放进 data 只会在组件创建那一刻取一次文案。
+         */
+        repeatUnits() {
+            return [
+                { value: 'day', label: this.$t('article.repeatUnitDay') },
+                { value: 'week', label: this.$t('article.repeatUnitWeek') },
+                { value: 'month', label: this.$t('article.repeatUnitMonth') },
+                { value: 'quarter', label: this.$t('article.repeatUnitQuarter') },
+                { value: 'year', label: this.$t('article.repeatUnitYear') },
+            ];
+        },
+        /** 「下次出现：2026-12-20 09:00」—— 没配重复或服务端还没算出指针时留空，模板退回静态提示 */
+        repeatNextText() {
+            if (!this.form.repeatEvery || !this.repeatNextAt) return '';
+            return this.$t('article.repeatNext', { time: this.fmtMinute(this.repeatNextAt) });
+        },
+        /** 弹窗标题里的「已完成 n 次」 */
+        repeatDoneCount() {
+            return this.repeatDlg.list.filter((it) => it.done).length;
         },
         /**
          * 给编辑器的接口注入（v1.4.0）：
@@ -615,6 +739,8 @@ export default {
         window.removeEventListener('beforeunload', this.flushOnLeave);
         this.$el.removeEventListener('scroll', this.onPanelScroll, true);
         this.stopTabsResize();
+        /* v1.4.3：拖动中的全局监听也要摘掉，不然组件没了还会被 mousemove 叫醒 */
+        this.cancelTabDrag();
         // 组件没了，页面顶栏也不能继续藏着
         this.$emit('bars-hidden', false);
         // 离开页面把没落库的东西写掉 —— 自动保存虽快，切页往往就在 800ms 内
@@ -758,6 +884,9 @@ export default {
                 location: '',
                 /* v1.4.1.1：截止时间（毫秒时间戳，0 = 不设截止） */
                 dueAt: 0,
+                /* v1.4.3：重复（0 / '' = 不重复） */
+                repeatEvery: 0,
+                repeatUnit: 'week',
             };
             this.tabs = [];
             this.activeTab = 0;
@@ -769,6 +898,8 @@ export default {
             this.wordCount = 0;
             this.todoTotal = 0;
             this.todoDone = 0;
+            this.repeatNextAt = 0;
+            this.repeatDlg = { open: false, every: 0, unit: '', loading: false, list: [] };
         },
         async load() {
             if (!this.articleId) return;
@@ -801,6 +932,9 @@ export default {
                     location: String(a?.location || ''),
                     // v1.4.1.1：截止时间（0 = 不设截止）
                     dueAt: Number(a?.dueAt) || 0,
+                    /* v1.4.3：重复设置 —— 单位缺省给 week，用户开到「每 1 周」才有落点 */
+                    repeatEvery: Math.max(0, Number(a?.repeatEvery) || 0),
+                    repeatUnit: String(a?.repeatUnit || 'week') || 'week',
                 };
                 this.version = Number(a?.version) || 1;
                 this.articleUpdatedAt = Number(a?.updatedAt) || 0;
@@ -808,6 +942,8 @@ export default {
                 this.wordCount = Number(a?.wordCount) || 0;
                 this.todoTotal = Number(a?.todoTotal) || 0;
                 this.todoDone = Number(a?.todoDone) || 0;
+                /* v1.4.3：下次出现时间由服务端给（0 = 没配重复） */
+                this.repeatNextAt = Number(a?.repeatNextAt) || 0;
                 this.tabs = (Array.isArray(a?.tabs) ? a.tabs : []).map((t, i) => ({
                     id: String(t.id || ''),
                     title: String(t.title || `页签 ${i + 1}`),
@@ -887,6 +1023,11 @@ export default {
             // 长按刚弹过菜单，这一下 click 是手指抬起带出来的，不要再切页
             if (this.pressFired) {
                 this.pressFired = false;
+                return;
+            }
+            // v1.4.3：刚拖完排序那一下 click 同样要挡掉
+            if (this.suppressTabClick) {
+                this.suppressTabClick = false;
                 return;
             }
             this.switchTab(i);
@@ -1017,6 +1158,102 @@ export default {
             }
             this.editingTab = -1;
         },
+        /* ── v1.4.3：页签长按拖动排序（正文页签固定第一位，不参与） ────── */
+        /**
+         * 按下先不开拖：等 340ms 没移动才算「长按」。
+         * 一按下就开拖的话，普通点击会被吃掉，点页签切页会变成有时管用有时不管用。
+         */
+        onTabMouseDown(i, e) {
+            if (this.isMobile) return;
+            if (e && e.button !== 0) return;
+            /* 第一个页签是正文，永远是第一篇；改名中的页签里是 input，不抢它的点选 */
+            if (i <= 0 || i >= this.tabs.length) return;
+            if (this.editingTab === i) return;
+            this.cancelTabDrag();
+            this.dragTab = { index: i, from: i, to: i, active: false, startY: e ? e.clientY : 0 };
+            this.tabDragTimer = setTimeout(() => {
+                this.tabDragTimer = null;
+                if (this.dragTab.index !== i) return;
+                this.dragTab.active = true;
+            }, 340);
+            window.addEventListener('mousemove', this.onTabDragMove);
+            window.addEventListener('mouseup', this.onTabDragEnd);
+        },
+        onTabDragMove(e) {
+            const d = this.dragTab;
+            if (!d || d.index < 0) return;
+            if (!d.active) {
+                // 还没到长按时长就在移动 → 用户想滚动 / 只是手抖，取消这次长按
+                if (Math.abs(e.clientY - d.startY) > 6) this.cancelTabDrag();
+                return;
+            }
+            // 拖拽期间别让浏览器把指针解释成「选中文字」，否则整页会泛蓝
+            if (e.cancelable) e.preventDefault();
+            const list = this.$refs.tabsList;
+            if (!list) return;
+            const nodes = Array.from(list.querySelectorAll('[data-tab-index]'));
+            let best = d.to;
+            let bestDist = Infinity;
+            for (const n of nodes) {
+                const idx = Number(n.dataset.tabIndex);
+                /* 落点不能是正文前面 —— 正文永远第一 */
+                if (!(idx > 0)) continue;
+                const r = n.getBoundingClientRect();
+                const dist = Math.abs(e.clientY - (r.top + r.height / 2));
+                if (dist < bestDist) {
+                    bestDist = dist;
+                    best = idx;
+                }
+            }
+            if (best !== d.to) d.to = best;
+        },
+        async onTabDragEnd() {
+            const d = this.dragTab;
+            this.cancelTabDrag();
+            if (!d || !d.active || d.index < 0) return;
+            if (d.to === d.index) return;
+            /*
+             * 刚拖完松手会带一发 click（点在起手那一页上）。
+             * 用一个短命标记挡掉它 —— 不能用 pressFired，因为拖动结束时鼠标未必
+             * 还停在原来那一页上，click 可能落到父容器上，标记就永远清不掉。
+             */
+            this.suppressTabClick = true;
+            setTimeout(() => {
+                this.suppressTabClick = false;
+            }, 260);
+            this.reorderTab(d.index, d.to);
+            await this.saveTabsNow();
+        },
+        /** 只清状态与监听，不动页签顺序 */
+        cancelTabDrag() {
+            if (this.tabDragTimer) {
+                clearTimeout(this.tabDragTimer);
+                this.tabDragTimer = null;
+            }
+            window.removeEventListener('mousemove', this.onTabDragMove);
+            window.removeEventListener('mouseup', this.onTabDragEnd);
+            this.dragTab = { index: -1, from: -1, to: -1, active: false, startY: 0 };
+        },
+        /**
+         * 把第 from 页挪到第 to 位。
+         * 先把编辑器里的正文收进当前页签，再整表重排；当前页跟着它那一篇走，
+         * 不能停在原来的下标上 —— 否则挪完正文会跳到别的页签。
+         */
+        reorderTab(from, to) {
+            if (from <= 0 || to <= 0 || from >= this.tabs.length) return;
+            const cur = this.tabs[this.activeTab];
+            this.captureActiveTab();
+            const arr = this.tabs.slice();
+            const [moved] = arr.splice(from, 1);
+            arr.splice(Math.min(to, arr.length), 0, moved);
+            this.tabs = arr;
+            const ai = arr.indexOf(cur);
+            if (ai >= 0 && ai !== this.activeTab) {
+                this.activeTab = ai;
+                this.mountEditor();
+            }
+            this.markDirty();
+        },
         /* ── 保存 ───────────────────────────────────────────── */
         markDirty() {
             this.dirty = true;
@@ -1025,6 +1262,86 @@ export default {
         onMetaInput() {
             this.dirty = true;
             this.scheduleMeta();
+        },
+        /* ── v1.4.3：待办「重复」 ───────────────────────────── */
+        /** 本地时间 → `YYYY-MM-DD HH:mm`（不引第三方库，这里只用到这一种粒度） */
+        fmtMinute(ts) {
+            const n = Number(ts) || 0;
+            if (!n) return '';
+            const d = new Date(n);
+            const p = (v) => String(v).padStart(2, '0');
+            return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+        },
+        /** 历史弹窗里的一行：优先显示这一期的「到点时间」，没有就用创建时间 */
+        fmtRepeatDate(it) {
+            const n = Number(it?.dueAt) || Number(it?.createdAt) || 0;
+            if (!n) return '';
+            const d = new Date(n);
+            const p = (v) => String(v).padStart(2, '0');
+            return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+        },
+        repeatUnitLabel(unit) {
+            const hit = this.repeatUnits.find((u) => u.value === unit);
+            return hit ? hit.label : String(unit || '');
+        },
+        /**
+         * 数值 / 单位改动：
+         *   · 重复是「开关级」设置，不等 800ms 防抖，立刻落库一次；
+         *   · 落库后再取回 repeatNextAt —— 月 / 季 / 年按自然月算，只有服务端知道准确日期，
+         *     前端自己加天数一定对不上（比如 1 月 31 日 + 1 个月该是 2 月 28 日）。
+         */
+        async onRepeatChange() {
+            if (!this.form.repeatEvery) this.form.repeatEvery = 0;
+            if (this.form.repeatEvery && !this.form.repeatUnit) this.form.repeatUnit = 'week';
+            this.markDirty();
+            const ok = await this.flushMeta();
+            if (!ok) return;
+            await this.syncRepeatNextAt();
+        },
+        async syncRepeatNextAt() {
+            if (!this.articleId) return;
+            const id = this.articleId;
+            try {
+                const a = await fetchArticle(id);
+                /* 请求在飞时切了篇：这次结果丢掉 */
+                if (this.articleId !== id) return;
+                this.repeatNextAt = Number(a?.repeatNextAt) || 0;
+            } catch (e) {
+                /* 拿不到就先不显示「下次出现」，不影响重复设置本身 */
+            }
+        },
+        async openRepeatHistory() {
+            if (!this.articleId) return;
+            if (!this.form.repeatEvery) {
+                ElMessage.warning(this.$t('article.repeatTip'));
+                return;
+            }
+            // 先把当前改动落库，否则「刚设成每 2 周就点历史」会看到上一套周期的记录
+            if (this.dirty) {
+                const ok = await this.flushMeta();
+                if (!ok) return;
+            }
+            this.repeatDlg = {
+                open: true,
+                every: this.form.repeatEvery,
+                unit: this.form.repeatUnit,
+                loading: true,
+                list: [],
+            };
+            const id = this.articleId;
+            try {
+                const r = await fetchArticleRepeatHistory(id);
+                if (this.articleId !== id) return;
+                this.repeatDlg.every = Number(r?.repeatEvery) || this.repeatDlg.every;
+                this.repeatDlg.unit = String(r?.repeatUnit || this.repeatDlg.unit);
+                this.repeatDlg.list = Array.isArray(r?.list) ? r.list : [];
+                if (r?.nextAt) this.repeatNextAt = Number(r.nextAt) || this.repeatNextAt;
+            } catch (e) {
+                this.repeatDlg.open = false;
+                ElMessage.error(articleError(e).message || this.$t('article.loadFail'));
+            } finally {
+                this.repeatDlg.loading = false;
+            }
         },
         scheduleMeta() {
             if (this.metaTimer) clearTimeout(this.metaTimer);
@@ -1068,6 +1385,12 @@ export default {
                     /* v1.4.1.4：待办的位置 */
                     payload.location = this.form.location;
                     payload.dueAt = this.form.dueAt;
+                    /*
+                     * v1.4.3：重复设置。每次都带上 —— 关掉重复时要靠 repeatEvery=0 让服务端
+                     * 顺手把 repeatNextAt 指针清空，否则下次打开还会显示「下次出现」。
+                     */
+                    payload.repeatEvery = Math.max(0, Number(this.form.repeatEvery) || 0);
+                    payload.repeatUnit = payload.repeatEvery ? this.form.repeatUnit : '';
                 }
                 try {
                     const r = await updateArticle(metaId, payload);
@@ -1917,6 +2240,112 @@ export default {
     font-size: 10.5px;
     line-height: 1.5;
     color: var(--el-text-color-placeholder);
+}
+/* v1.4.3：拖动排序的提示单独一行，与上一条提示之间不叠行高 */
+.aep-tabs-tip-drag {
+    padding-top: 0;
+    padding-bottom: 8px;
+    color: var(--el-color-primary);
+    opacity: 0.7;
+}
+/* v1.4.3（需求：页签长按拖动排序）：拖动中那一页半透明跟随，落点页给一条主色虚线 */
+.aep-tab.is-dragging {
+    opacity: 0.45;
+    cursor: grabbing;
+}
+.aep-tab.is-drop {
+    box-shadow: inset 0 0 0 1px var(--el-color-primary);
+    background: var(--el-color-primary-light-9);
+}
+.aep-tab.is-drop::before {
+    content: '';
+    position: absolute;
+    left: 6px;
+    right: 6px;
+    top: -2px;
+    height: 2px;
+    border-radius: 2px;
+    background: var(--el-color-primary);
+}
+
+/* v1.4.3（需求：待办「重复」）：数值 + 单位 + 查看历史 挤在一行，窄栏自动换行 */
+.aep-repeat-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+.aep-repeat-on {
+    font-size: 12px;
+    color: var(--el-text-color-regular);
+}
+.aep-repeat-num {
+    width: 84px;
+}
+.aep-repeat-unit {
+    width: 76px;
+}
+.aep-repeat-hist {
+    white-space: nowrap;
+}
+.aep-repeat-tip {
+    margin: 4px 0 0;
+    font-size: 10.5px;
+    line-height: 1.5;
+    color: var(--el-text-color-placeholder);
+}
+/* 重复历史弹窗 */
+.aep-repeat-hist-tip {
+    margin: 0 0 8px;
+    font-size: 12px;
+    color: var(--el-text-color-secondary);
+}
+.aep-repeat-hist-body {
+    max-height: 320px;
+    overflow: auto;
+    border: 1px solid var(--el-border-color-lighter);
+    border-radius: 8px;
+    padding: 4px 8px;
+}
+.aep-repeat-hist-empty {
+    margin: 0;
+    padding: 18px 0;
+    text-align: center;
+    font-size: 12px;
+    color: var(--el-text-color-placeholder);
+}
+.aep-repeat-hist-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 2px;
+    font-size: 12px;
+    border-bottom: 1px solid var(--el-border-color-lighter);
+}
+.aep-repeat-hist-item:last-child {
+    border-bottom: none;
+}
+.aep-repeat-hist-idx {
+    flex: 0 0 auto;
+    min-width: 56px;
+    color: var(--el-text-color-secondary);
+}
+.aep-repeat-hist-date {
+    flex: 1 1 auto;
+    color: var(--el-text-color-primary);
+    font-variant-numeric: tabular-nums;
+}
+.aep-repeat-hist-state {
+    flex: 0 0 auto;
+    padding: 1px 6px;
+    border-radius: 999px;
+    font-size: 11px;
+    background: var(--el-fill-color);
+    color: var(--el-text-color-secondary);
+}
+.aep-repeat-hist-state.is-done {
+    background: var(--el-color-success-light-9);
+    color: var(--el-color-success);
 }
 .aep-empty {
     flex: 1 1 auto;

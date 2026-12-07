@@ -561,6 +561,13 @@
                 @touchend.passive="handlePageSwipeEnd"
                 @touchcancel.passive="resetPageSwipe"
             >
+                <!-- v1.4.3（需求）：文件夹内上传时给一个「正在上传」的圆圈提示 -->
+                <div v-if="uploadBusy" class="up-loading-card">
+                    <span class="up-loading-ring"></span>
+                    <span class="up-loading-text">
+                        {{ $t('dashboard.uploadingProgress', { done: uploadDoneCount, total: uploadTotalCount }) }}
+                    </span>
+                </div>
                 <!-- 加载骨架屏 -->
                 <SkeletonLoader v-if="loading" type="card" :count="pageSize" />
                 <!-- 空状态 -->
@@ -637,6 +644,13 @@
                     v2.5.0：列表视图改为「历史记录列表」样式（圆角卡片行、无表头）——
                     表头整行移除，全选入口保留在面包屑左侧的「本页全选」复选框。
                 -->
+                <!-- v1.4.3（需求）：文件夹内上传时给一个「正在上传」的圆圈提示 -->
+                <div v-if="uploadBusy" class="up-loading-row">
+                    <span class="up-loading-ring"></span>
+                    <span class="up-loading-text">
+                        {{ $t('dashboard.uploadingProgress', { done: uploadDoneCount, total: uploadTotalCount }) }}
+                    </span>
+                </div>
                 <!-- 列表骨架屏 -->
                 <SkeletonLoader v-if="loading" type="list" :count="pageSize" />
                 <!-- 空状态 -->
@@ -1394,6 +1408,9 @@ data() {
         uploadTargetPrefill: { channelId: '', instanceId: '', uploadFolder: '' },
         // 上传中（按钮转圈 + 禁止重复提交）
         uploadBusy: false,
+        /* v1.4.3（需求）：列表里那张「正在上传」卡片的进度（已传 / 总数） */
+        uploadDoneCount: 0,
+        uploadTotalCount: 0,
         // v2.9.0：媒体预览浮层（点缩略图打开；索引为当前页可预览媒体列表里的位置）
         showMediaPreview: false,
         mediaPreviewIndex: 0,
@@ -2959,6 +2976,9 @@ methods: {
         this.uploadTargetVisible = false;
         if (!files.length || this.uploadBusy) return;
         this.uploadBusy = true;
+        /* v1.4.3（需求）：列表里的「正在上传」卡片要能显示进度，先把总数摆好 */
+        this.uploadTotalCount = files.length;
+        this.uploadDoneCount = 0;
         let ok = 0;
         const failed = [];
         try {
@@ -2966,6 +2986,7 @@ methods: {
                 try {
                     await uploadOne(f, target || {}, { source: 'Upload' });
                     ok += 1;
+                    this.uploadDoneCount = ok;
                 } catch (err) {
                     failed.push(`${f.name}：${(err && err.message) || '上传失败'}`);
                 }
@@ -2973,6 +2994,8 @@ methods: {
         } finally {
             this.uploadBusy = false;
             this.uploadQueue = [];
+            this.uploadDoneCount = 0;
+            this.uploadTotalCount = 0;
         }
         if (ok) {
             this.$message.success(this.$t('dashboard.uploadFileDone', { n: ok }));
@@ -7450,6 +7473,52 @@ html.dark .trash-btn.is-active,
     margin-top: 15px;
     overflow-x: auto;
     overflow-y: visible;
+}
+
+/*
+ * v1.4.3（需求：在文件夹中上传文件时显示「正在上传」圆圈）
+ * 卡片视图里占一个格子（与文件夹卡片同宽），列表视图里占一整行。
+ * 转圈用纯 CSS：conic 渐变 + mask 挖空中心，不引第三方动画库。
+ */
+.up-loading-card,
+.up-loading-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    border: 1px dashed var(--el-border-color);
+    border-radius: 10px;
+    background: var(--el-fill-color-lighter);
+    color: var(--el-text-color-secondary);
+    font-size: 12px;
+}
+.up-loading-card {
+    flex-direction: column;
+    justify-content: center;
+    min-height: 96px;
+    padding: 12px 8px;
+    text-align: center;
+}
+.up-loading-row {
+    padding: 12px 14px;
+}
+.up-loading-ring {
+    display: block;
+    width: 22px;
+    height: 22px;
+    flex: 0 0 auto;
+    border-radius: 50%;
+    background: conic-gradient(from 0deg, transparent 0deg, var(--el-color-primary) 300deg, transparent 360deg);
+    -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2px));
+    mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2px));
+    animation: up-loading-spin 0.9s linear infinite;
+}
+.up-loading-text {
+    line-height: 1.4;
+}
+@keyframes up-loading-spin {
+    to {
+        transform: rotate(360deg);
+    }
 }
 
 .question-icon {

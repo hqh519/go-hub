@@ -995,6 +995,15 @@ model Article {
   /// 刻意**不**由正文任务项自动推导：done 是纯人工标记（需求：不要再自动勾选），
   /// 所以这里也只跟着 done 的人工变更走，两列永远同进同退。
   completedAt DateTime?
+  /// v1.4.3：待办重复 —— 周期数值（与 repeatUnit 一起用；0 / null = 不重复）
+  repeatEvery Int?
+  /// 周期单位：day | week | month | quarter | year
+  repeatUnit  String?
+  /// 下一次「到点」的时间：到点后由服务端生成一条新的未完成待办（见 ensureRepeats）。
+  /// 只有「序列最末那条」会带值，生成后即清空 —— 避免同一篇反复触发生成。
+  repeatNextAt DateTime?
+  /// 重复序列 id（= 序列第一篇的 id）—— 历史弹窗按它把历次出现聚在一起
+  repeatSeriesId String?
   /// v1.4.1.4：位置 → locations.id（待办编辑页标记行上方那一栏；文章编辑页不显示）
   locationId  String    @default("")
   publishedAt DateTime?
@@ -1012,6 +1021,9 @@ model Article {
   @@index([instanceId, type, status, folderId, updatedAt])
   @@index([instanceId, author, type, status, updatedAt])
   @@index([instanceId, type, status, deletedAt])
+  /// v1.4.3：到点扫描（repeatNextAt <= now）与序列历史（repeatSeriesId）
+  @@index([repeatNextAt])
+  @@index([repeatSeriesId, createdAt])
   @@map("articles")
 }
 

@@ -57,24 +57,7 @@
           </el-button>
         </div>
         
-        <!-- 帮助链接 -->
-        <div class="help-links">
-          <p class="help-text">也许您想要：</p>
-          <div class="quick-links">
-            <a href="javascript:void(0)" @click="goHome" class="quick-link">
-              <font-awesome-icon icon="cloud-upload-alt" />
-              图片上传
-            </a>
-            <a href="javascript:void(0)" @click="goDashboard" class="quick-link">
-              <font-awesome-icon icon="tachometer-alt" />
-              管理面板
-            </a>
-            <a href="javascript:void(0)" @click="refreshPage" class="quick-link">
-              <font-awesome-icon icon="redo" />
-              刷新页面
-            </a>
-          </div>
-        </div>
+        <!-- v1.4.3（需求）：404 页移除「也许您想要」快捷链接区块，只留两个主操作按钮 -->
       </div>
     </div>
     
@@ -122,12 +105,6 @@ export default {
       } else {
         this.$router.push('/')
       }
-    },
-    goDashboard() {
-      this.$router.push('/dashboard')
-    },
-    refreshPage() {
-      window.location.reload()
     }
   }
 }

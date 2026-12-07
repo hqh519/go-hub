@@ -55,6 +55,22 @@
             <input ref="localInput" type="file" multiple hidden @change="onLocalFiles" />
 
             <!--
+                v1.4.3（需求：插入外链附件要能正常加载）：
+                「外链」作为第三个入口 —— 填一条 http(s) 直链 + 显示名，直接把外链本身
+                作为附件插进正文，不转存。转存在上游 429 / 需要鉴权时必然失败，
+                用户要的只是「把这条链接挂到文档里」。
+            -->
+            <button
+                v-if="allowExternal"
+                type="button"
+                class="np-source-btn"
+                :class="{ 'is-active': linkOpen }"
+                @click="toggleLink"
+            >
+                <font-awesome-icon icon="link" />{{ $t('notes.pickSourceLink') }}
+            </button>
+
+            <!--
                 v1.2.1（需求）：数据源右侧补一个排序按钮，下拉结构与图床管理页的排序一致
                 （升序 / 降序 + 按时间 / 大小 / 名称 / 类型四项带勾选）。
                 排序对两种数据源都生效 —— 各自下推到后端，翻页后顺序才对。
@@ -97,6 +113,25 @@
                 </template>
             </el-dropdown>
         </div>
+
+        <!--
+            v1.4.3（需求：插入外链附件）：外链输入行。只填地址也能插 ——
+            显示名留空时取地址里的文件名。
+        -->
+        <div v-if="allowExternal && linkOpen" class="np-link-bar">
+            <font-awesome-icon icon="link" class="np-link-icon" />
+            <el-input
+                v-model="linkUrl"
+                class="np-link-url"
+                size="small"
+                :placeholder="$t('notes.pickLinkUrl')"
+            />
+            <el-input v-model="linkName" class="np-link-name" size="small" :placeholder="$t('notes.pickLinkName')" />
+            <el-button type="primary" size="small" :disabled="!linkValid" @click="insertExternal">
+                {{ $t('notes.pickLinkInsert') }}
+            </el-button>
+        </div>
+        <p v-if="allowExternal && linkOpen" class="np-link-tip">{{ $t('notes.pickLinkTip') }}</p>
 
         <div class="np-toolbar">
             <div class="np-tabs" role="tablist">
@@ -514,7 +549,20 @@ export default {
          * 取值与 utils/uploadTarget 的 FOLDER_PREFIX 一致：memo / todo / article / moment / register…
          * 不传时维持原来的 moment（发布瞬间那一套老行为不变）。
          */
-        uploadKind: { type: String, default: 'moment' }
+        uploadKind: { type: String, default: 'moment' },
+        /**
+         * v1.4.3（需求：插入文件要自动上传到附件）：
+         * 置真时「本地上传」传完不再让用户回头勾选，直接把刚上传的结果交给调用方插入。
+         * 编辑区插入文件走这条（选文件 → 上传 → 就地插入），
+         * 其它场景（封面、瞬间发布、登记）保持原行为：传完留在列表里等用户挑。
+         */
+        autoConfirmUpload: { type: Boolean, default: false },
+        /**
+         * v1.4.3（需求：插入外链附件要能正常加载）：
+         * 置真时数据源栏多一个「外链」，填 http(s) 直链 + 显示名即可把外链本身
+         * 作为附件插进正文（不转存）。只有编辑区需要，其它场景不显示。
+         */
+        allowExternal: { type: Boolean, default: false }
     },
     emits: ['update:modelValue', 'confirm'],
     data() {
@@ -571,10 +619,18 @@ export default {
             /** v1.4.2：本地上传选中的 File 对象（与「挂载文件」的 picked 不是一套） */
             localFiles: [],
             uploading: false,
-            uploadPrefill: { channelId: '', instanceId: '', uploadFolder: '' }
+            uploadPrefill: { channelId: '', instanceId: '', uploadFolder: '' },
+            /* ── v1.4.3：外链插入（allowExternal 时才显示） ── */
+            linkOpen: false,
+            linkUrl: '',
+            linkName: ''
         };
     },
     computed: {
+        /** v1.4.3：外链只接受 http(s)，其它协议（javascript: / file:）一律不当附件 */
+        linkValid() {
+            return /^https?:\/\/[^\s]+$/i.test(String(this.linkUrl || '').trim());
+        },
         /** 排序是否还是出厂值（时间倒序）—— 列表缓存按这个条件才允许读写 */
         isDefaultSort() {
             return this.sortField === 'time' && this.sortOrder === 'desc';
@@ -1120,6 +1176,44 @@ export default {
             this.visible = false;
         },
 
+        /* ── v1.4.3：外链插入 ────────────────────────────────────── */
+        toggleLink() {
+            this.linkOpen = !this.linkOpen;
+            if (this.linkOpen) {
+                this.linkUrl = '';
+                this.linkName = '';
+                this.$nextTick(() => {
+                    const el = this.$el?.querySelector?.('.np-link-url input');
+                    el?.focus?.();
+                });
+            }
+        },
+        /**
+         * 把外链本身作为附件交给调用方（不转存）。
+         * id 留空：调用方据此知道这不是图床文件，不会去拼 /file/<id>。
+         * mime 也留空 —— 由调用方按扩展名判定落成图片 / 视频 / 音频 / 附件卡片。
+         */
+        insertExternal() {
+            const url = String(this.linkUrl || '').trim();
+            if (!this.linkValid) {
+                this.$message.warning(this.$t('notes.pickLinkInvalid'));
+                return;
+            }
+            let name = String(this.linkName || '').trim();
+            if (!name) {
+                try {
+                    name = decodeURIComponent(String(url.split('?')[0].split('/').pop() || '')) || this.$t('notes.pickLinkDefaultName');
+                } catch (e) {
+                    name = this.$t('notes.pickLinkDefaultName');
+                }
+            }
+            this.linkOpen = false;
+            this.$emit('confirm', [{ id: '', name, url, src: url, mime: '' }]);
+            this.linkUrl = '';
+            this.linkName = '';
+            this.visible = false;
+        },
+
         /* ── 挂载文件 → 上传到图床 ──────────────────────────────── */
         openUploadTarget() {
             if (!this.picked.length && !this.localFiles.length) return;
@@ -1163,6 +1257,7 @@ export default {
             const files = this.localFiles.slice();
             if (!files.length) return;
             this.uploading = true;
+            /** v1.4.3：连同「是哪一条 File 传上来的」一起记 —— /upload 只回 id/src/name，原始文件名与 mime 得自己带上 */
             const ok = [];
             try {
                 for (const f of files) {
@@ -1176,7 +1271,7 @@ export default {
                             },
                             { source: this.uploadSource }
                         );
-                        if (hit?.id) ok.push(hit);
+                        if (hit?.id) ok.push({ hit, file: f });
                     } catch (e) {
                         this.$message.error(`${f.name}：${e?.message || this.$t('notes.pickUploadNone')}`);
                     }
@@ -1185,6 +1280,35 @@ export default {
                 this.uploadTargetVisible = false;
                 this.localFiles = [];
                 this.$message.success(this.$t('notes.pickUploadDone', { n: ok.length }));
+                /*
+                 * v1.4.3（需求：插入文件要自动上传到附件）：
+                 * 编辑区那条链路里，用户点「插入文件 → 本地上传」的意图就是「传完就插进去」。
+                 * 原来这里只是把列表刷出来让用户回头再勾一次，实际上什么都没插进正文，
+                 * 表现就是「插入文件不成功」—— 现在直接把这批上传结果交回调用方。
+                 */
+                if (this.autoConfirmUpload) {
+                    const out = ok.map(({ hit, file }) => {
+                        /*
+                         * 存**相对地址**：/upload 回的 src 是带当前域名的绝对地址，
+                         * 直接写进正文的话，换域名 / 换渠道后老笔记里的附件会全部挂掉。
+                         * （与编辑器里上传图片那一条同口径：只存 /file/<id>。）
+                         */
+                        const rel = `/file/${encodeURIComponent(hit.id)}`;
+                        return {
+                            id: String(hit.id),
+                            /* 显示名用浏览器给的原始文件名，不要用落库后的 hash 名 */
+                            name: String(file?.name || hit.name || hit.id),
+                            originalName: String(file?.name || ''),
+                            mime: String(file?.type || ''),
+                            size: Number(file?.size) || 0,
+                            url: rel,
+                            src: rel
+                        };
+                    });
+                    this.$emit('confirm', out);
+                    this.visible = false;
+                    return;
+                }
                 /*
                  * 回到「图床文件」并重取：刚上传的排在最前，用户可以直接勾选。
                  * 这里用 switchSource 而不是直接改 source —— 它负责清缓存 / 重新拉第一页。
@@ -1591,6 +1715,38 @@ export default {
 </script>
 
 <style scoped>
+/* v1.4.3：外链输入行（只填地址也能插，显示名留空时取文件名） */
+.np-link-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: 0 0 auto;
+    margin-bottom: 6px;
+    padding: 8px 10px;
+    border: 1px dashed var(--el-border-color, #dcdfe6);
+    border-radius: 8px;
+    background: var(--el-fill-color-lighter, #fafafa);
+}
+.np-link-icon {
+    flex: 0 0 auto;
+    font-size: 12px;
+    color: var(--el-color-primary);
+}
+.np-link-url {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+.np-link-name {
+    flex: 0 0 180px;
+}
+.np-link-tip {
+    flex: 0 0 auto;
+    margin: 0 0 8px;
+    font-size: 11.5px;
+    line-height: 1.5;
+    color: var(--el-text-color-placeholder);
+}
+
 /* 数据源切换（文件分类的上一行） */
 .np-source {
     display: flex;

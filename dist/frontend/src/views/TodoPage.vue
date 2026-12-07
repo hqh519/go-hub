@@ -154,11 +154,12 @@
                 </div>
                 <ArticleListPanel
                     ref="list"
+                    v-model:deep="includeSub"
                     type="todo"
                     :folder-id="activeFolder"
-                    :deep="includeSub"
                     :active-id="selectedId"
                     :instance-id="instanceId"
+                    :folders="folders"
                     :compact="listWidth < 560"
                     @edit="openTodo"
                     @create="createTodo"

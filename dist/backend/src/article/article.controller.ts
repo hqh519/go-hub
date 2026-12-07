@@ -161,6 +161,8 @@ export class ArticleController {
       page: Number(q.page || 1),
       pageSize: Number(q.pageSize || 30),
       sort: q.sort,
+      /* v1.4.3：排序图标带升 / 降序 */
+      order: q.order,
     });
     return { success: true, data };
   }
@@ -170,6 +172,20 @@ export class ArticleController {
     const { viewer } = this.ctx(req);
     const data = await this.article.tagCandidates(viewer, instanceId || '', type);
     return { success: true, data };
+  }
+
+  /*
+   * ── 重复历史（v1.4.3） ──
+   * 「重复」的历次出现（各自的勾选状态）。同样排在 `@Get(':id')` 之前，
+   * 静态段更长，不会被当成 id。
+   */
+  @Get(':id/repeat-history')
+  async repeatHistory(@Req() req: Request, @Param('id') id: string, @Query('instanceId') instanceId?: string) {
+    const { viewer } = this.ctx(req);
+    const r = await this.article.repeatHistory(viewer, instanceId || '', id);
+    /* 与其它接口同一套信封 —— 前端 unwrap 只认 {success,data}，裸对象会被判成失败 */
+    this.unwrap(r as { error?: string });
+    return { success: true, data: r };
   }
 
   /*
@@ -269,6 +285,9 @@ export class ArticleController {
       location: body.location,
       // v1.4.1.1：待办截止时间（时间戳；0 / null = 清除）
       dueAt: body.dueAt,
+      /* v1.4.3：待办重复周期（数值 + 单位；0 / 空 = 关闭重复） */
+      repeatEvery: body.repeatEvery,
+      repeatUnit: body.repeatUnit,
     });
     this.unwrap(r as { error?: string; conflict?: boolean; version?: number });
     return { success: true, data: r };
